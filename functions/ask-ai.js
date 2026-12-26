@@ -297,6 +297,8 @@ function needsSearch(text) {
 function sanitizeFeature(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     if (value.type === 'teachback' && ['prompt', 'assess'].includes(value.phase)) return { type: 'teachback', phase: value.phase };
+    if (value.type === 'debate') return { type: 'debate', finish: value.finish === true };
+    if (value.type === 'explain' && [5, 10, 15].includes(value.level)) return { type: 'explain', level: value.level };
     if (value.type === 'visual') return { type: 'visual' };
     return null;
 }
@@ -358,7 +360,7 @@ exports.handler = async (event, context) => {
         let sourceCitations = [];
         let searchEvidence = [];
         let searchMeta = null;
-        if (!isAux && feature?.type !== 'visual' && needsSearch(lastUserMsg)) {
+        if (!isAux && !['visual', 'debate', 'explain'].includes(feature?.type) && needsSearch(lastUserMsg)) {
             // A bare follow-up like "search it" / "look that up" has no topic of its own —
             // fold in the previous user message so the search query means something.
             const userTurns = messages.filter(m => m.role === "user");
@@ -401,7 +403,11 @@ exports.handler = async (event, context) => {
         const offerStudy = !isAux && !searchMeta && !feature && wantsStudyTools(messages);
         const featurePrompt = feature?.type === 'teachback'
             ? (feature.phase === 'prompt' ? TEACHBACK_PROMPT : TEACHBACK_ASSESS_PROMPT)
-            : feature?.type === 'visual' ? VISUAL_PROMPT : '';
+            : feature?.type === 'visual' ? VISUAL_PROMPT
+            : feature?.type === 'explain' ? ` Explain the topic for a ${feature.level}-year-old using one concrete example. Adjust vocabulary and depth, keep it accurate and under 150 words. Use plain text.`
+            : feature?.type === 'debate' ? (feature.finish
+                ? ' End the debate. Give balanced feedback on the student’s reasoning and evidence with one specific improvement. Use plain text under 130 words.'
+                : ' Act as a respectful debate opponent. Argue against the student’s position, respond to their latest point and ask one probing question. Never invent evidence. Use plain text under 100 words.') : '';
         // PC action: see _lib/_pc.js (only when the desktop app says it is on, never on content someone else wrote)
         const { offerPc, pcOffNote } = pcDecision({ pc: body.pc, isAux: isAux || !!feature || !!searchMeta, searchBlock, hasImages, messages, textOf, isOwner });
         const systemPrompt = (isOwner ? ownerSystemPrompt : baseSystemPrompt) + (searchMeta?.attempted ? SEARCH_GROUNDING_PROMPT : "") + (offerStudy ? STUDY_PROMPT : "") + featurePrompt + (offerPc ? (isOwner ? PC_PROMPT_OWNER : PC_PROMPT) : "") + (pcOffNote ? PC_OFF_PROMPT : "") + (!isAux && body.studyMode === true ? STUDY_MODE_PROMPT : "") + (isUltra ? ultraPrompt : "") + (mod && mod.care ? safety.CARE_NOTE : "");

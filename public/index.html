@@ -2359,7 +2359,10 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
                 <button class="new-chat-btn" onclick="newChat()">
                     <svg class="icon"><use href="#icon-plus"/></svg> New Chat
                 </button>
-                <button type="button" class="incognito-btn" onclick="Review.open()"><svg class="icon"><use href="#icon-study"/></svg> Review</button>
+                <div class="learn-pair">
+                    <button type="button" class="incognito-btn" onclick="Review.open()">Review</button>
+                    <button type="button" class="incognito-btn" onclick="Learn.open()">Learn</button>
+                </div>
                 <button type="button" class="incognito-btn" id="incognitoBtn" onclick="toggleIncognito()" aria-pressed="false" title="Chat without saving anything">
                     <svg class="icon"><use href="#icon-incognito"/></svg> <span id="incognitoBtnText">Incognito</span>
                 </button>
@@ -2944,6 +2947,8 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
     </div>
     </div>
 
+<link rel="stylesheet" href="/assets/ui/learn.css">
+<script src="/assets/ui/learn.js"></script>
 <script src="/assets/ui/review.js"></script>
 <script>
     // Declared first (not just where they're used) so every function can safely
@@ -4942,6 +4947,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
     }
 
     function closeStudy() {
+        window.Learn?.cancel();
         window.Review?.cancel();
         document.getElementById('studyOverlay')?.classList.remove('open');
         const sb = document.getElementById('studyBody');
@@ -5450,6 +5456,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         renderActiveChat();
         renderChatList();
         maybeOfferVoiceLaunch();
+        window.Learn?.launchWidget();
         syncAssistantLink();
     }
 
@@ -7477,6 +7484,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         visual.addEventListener('click', () => openVisual(enhancements, question, reply));
         enhancements._bubble = bubble;
         enhancements.append(teach, visual);
+        window.Learn?.replyActions(enhancements, question, reply);
         row.after(enhancements);
         loadFollowups(row, question, reply);
     }

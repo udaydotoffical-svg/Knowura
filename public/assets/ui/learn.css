@@ -1,0 +1,17 @@
+.learn-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.learn-pair button { min-width:0; justify-content:center }
+#studyBody .learn-panel { display:grid; gap:14px; min-width:0; overflow-wrap:anywhere }
+.learn-panel .btn-ui { white-space:normal; justify-content:center; min-width:0 }
+.learn-panel button[aria-pressed=true] { background:var(--cyan); color:var(--dark) }
+.learn-panel .review-field { min-width:0; color-scheme:inherit }
+.learn-panel .review-field option { background:var(--dark); color:var(--text) }
+.learn-output { white-space:pre-wrap; line-height:1.55; margin:0 }
+.learn-panel canvas { display:block; width:100%; touch-action:none; border:2px solid var(--ink); border-radius:16px; background:var(--dark); cursor:crosshair }
+.learn-panel .galaxy { cursor:grab; background:radial-gradient(ellipse at center,#252761,#080b23 78%) }
+.learn-stat { padding:18px; border:2px solid var(--ink); border-radius:16px; background:var(--panel); box-shadow:3px 3px var(--ink) }
+.learn-stat b { display:block; color:var(--cyan); font-size:clamp(22px,5vw,36px); line-height:1.2 }
+.learn-panel .study-actions { gap:8px }
+.learn-panel .study-actions button { flex:1 1 auto; padding:9px 12px }
+.learn-panel .learn-thread { display:grid; gap:10px }
+.learn-panel .learn-thread p { padding:12px; background:var(--panel); border-radius:14px; line-height:1.45; white-space:pre-wrap }
+.learn-panel .learn-thread p:nth-child(odd) { border-left:3px solid var(--cyan) }
