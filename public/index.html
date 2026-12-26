@@ -656,6 +656,11 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
         .study-strip button { margin-left: auto; flex: none; padding: 5px 9px; border: 2px solid var(--ink); border-radius: 8px; background: var(--panel-strong); color: var(--text); font-size: 12px; cursor: pointer; }
         .pb-pick.on { color: var(--cyan); background: rgba(34, 229, 255, 0.16); }
         .study-home { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 16px; }
+        .review-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 0; border-bottom:1px solid #8884; }
+        .review-row strong { flex:1; min-width:115px; overflow-wrap:anywhere; }
+        .review-row small { display:block; font-weight:400; margin-top:4px; color:var(--text-dim); }
+        .review-field { width:100%; padding:12px; font:inherit; color:inherit; border:1px solid #8887; border-radius:12px; background:#80808012; }
+        .review-source { border-inline-start:3px solid #3896cc; padding:6px 12px; line-height:1.5; overflow-wrap:anywhere; }
         .study-home:empty { display: none; }
         .streak-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--panel-strong); color: var(--text); font-size: 13px; font-weight: 700; box-shadow: var(--shadow-sm); }
         button.streak-chip { cursor: pointer; }
@@ -2354,6 +2359,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
                 <button class="new-chat-btn" onclick="newChat()">
                     <svg class="icon"><use href="#icon-plus"/></svg> New Chat
                 </button>
+                <button type="button" class="incognito-btn" onclick="Review.open()"><svg class="icon"><use href="#icon-study"/></svg> Review</button>
                 <button type="button" class="incognito-btn" id="incognitoBtn" onclick="toggleIncognito()" aria-pressed="false" title="Chat without saving anything">
                     <svg class="icon"><use href="#icon-incognito"/></svg> <span id="incognitoBtnText">Incognito</span>
                 </button>
@@ -2938,6 +2944,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
     </div>
     </div>
 
+<script src="/assets/ui/review.js"></script>
 <script>
     // Declared first (not just where they're used) so every function can safely
     // read them regardless of call order — this file already got bitten once
@@ -4475,6 +4482,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
     // pipeline as typed chat. `opts.speak` triggers a spoken reply afterward.
 
     async function ask(providedText, opts = {}) {
+        const voiceAttempt = opts.fromVoice ? callAttempt : null;
         const input = document.getElementById('userInput');
         const text = (providedText !== undefined ? providedText : input.value).trim();
         const atts = (providedText === undefined && attachCtl) ? attachCtl.ready() : [];
@@ -4616,7 +4624,9 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
                 }
 
                 if (!opts.fromVoice) addReplyTools(thinking, text, reply, atts.length > 0);
-                if (opts.speak) speakReply(reply);
+                if (opts.fromVoice && (voiceAttempt !== callAttempt || !callActive)) return reply;
+                if (opts.speak && data.study) speakReply(Review.beginVoice(data.study));
+                else if (opts.speak) speakReply(reply);
                 return reply;
             } else {
                 throw new Error("Empty response");
@@ -4873,6 +4883,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         if (!el) return;
         el.innerHTML = '';
         const streak = streakInfo(), due = weakDue().length;
+        if (window.Review && !incognito) el.append(Review.home());
         if (streak > 0) {
             const c = document.createElement('span'); c.className = 'streak-chip' + (bump ? ' bump' : '');
             c.innerHTML = '<img src="assets/brand/k-mark.svg" alt=""> ';
@@ -4917,6 +4928,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
 
     function openStudy(data) {
         if (!studyValid(data)) return;
+        window.Review?.cancel();
         const isQuiz = data.type === 'quiz';
         study = isQuiz
             ? { data, i: 0, score: 0, streak: 0, best: 0, missed: [], locked: false }
@@ -4930,6 +4942,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
     }
 
     function closeStudy() {
+        window.Review?.cancel();
         document.getElementById('studyOverlay')?.classList.remove('open');
         const sb = document.getElementById('studyBody');
         sb.innerHTML = ''; sb.classList.remove('study-result');
@@ -4962,14 +4975,27 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
             opts.append(b);
         });
         body.append(opts);
+        const hint = studyEl('button', 'btn-ui', 'Show hint');
+        hint.onclick = () => {
+            const wrong = q.options.findIndex((_, i) => i !== q.answer);
+            if (q.hint) hint.replaceWith(studyEl('div', 'q-feedback', q.hint));
+            else if (q.options.length > 2) {
+                opts.children[wrong].disabled = true;
+                opts.children[wrong].classList.add('dim');
+                hint.remove();
+            } else hint.replaceWith(studyEl('div', 'q-feedback', 'Try defining each option in your own words first.'));
+        };
+        body.append(hint);
         setTimeout(() => opts.querySelector('.q-opt')?.focus({ preventScroll: true }), 60);
     }
 
     function chooseOption(idx) {
-        if (!study || study.locked || study.data.type !== 'quiz') return;
+        if (!study || study.locked || study.data.type !== 'quiz' || document.querySelectorAll('#studyBody .q-opt')[idx]?.disabled) return;
         study.locked = true;
         const q = study.data.questions[study.i], total = study.data.questions.length;
         const correct = idx === q.answer;
+        document.querySelector('#studyBody > button.btn-ui')?.remove();
+        window.Review?.recordTopic(study.data.topic, correct);
         if (correct) { study.score++; study.streak++; study.best = Math.max(study.best, study.streak); haptic('success'); }
         else { study.streak = 0; study.missed.push({ q, chosen: idx }); weakAdd(q); haptic('error'); }
 
@@ -4989,6 +5015,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         const next = studyEl('button', 'btn-ui', study.i + 1 < total ? 'Next question →' : 'See results'); next.type = 'button';
         next.addEventListener('click', nextQuestion);
         actions.append(next);
+        if (q.verifiedSource) fb.append(studyEl('blockquote', 'review-source', 'From notes · ' + q.source));
         body.append(fb, actions);
         next.focus({ preventScroll: true });
         next.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -5028,7 +5055,9 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         if (study.missed.length) {
             const review = studyEl('button', 'btn-ui', `Review ${study.missed.length} missed`); review.type = 'button';
             review.addEventListener('click', () => { review.remove(); body.insertBefore(missedList(), actions); });
-            actions.prepend(review);
+            const practice = studyEl('button', 'btn-ui', 'Retry missed questions');
+            practice.onclick = () => openStudy({ ...study.data, questions: study.missed.map(item => item.q) });
+            actions.prepend(practice, review);
         }
         body.append(actions);
         haptic(pct >= 0.6 ? 'success' : 'nav');
@@ -5094,22 +5123,34 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         const got = studyEl('button', 'btn-ui btn-got', 'Got it ✓'); got.type = 'button';
         again.addEventListener('click', () => rateCard(false));
         got.addEventListener('click', () => rateCard(true));
-        actions.append(again, got);
-        body.append(meta, fc, studyEl('div', 'fc-hint', 'Tap the card (or press Space) to flip · ← Again · → Got it'), actions);
+        const hard = studyEl('button', 'btn-ui', 'Hard');
+        hard.onclick = () => rateCard(true, 'hard');
+        got.textContent = 'Easy';
+        actions.append(again, hard, got);
+        body.append(meta, fc, studyEl('div', 'fc-hint', 'Tap the card (or press Space) to flip · ← Again · → Easy'), actions);
+        if (card.verifiedSource) {
+            const quote = studyEl('blockquote', 'review-source', 'From notes · ' + card.source);
+            quote.hidden = true;
+            body.append(quote);
+        }
+        window.Review?.deckControls(body, study.data);
         setTimeout(() => fc.focus({ preventScroll: true }), 60);
     }
     function flipCard() {
         if (!study || study.data.type !== 'flashcards') return;
         study.flipped = !study.flipped;
+        const quote = document.querySelector('#studyBody .review-source');
+        if (quote) quote.hidden = !study.flipped;
         document.querySelector('#studyBody .fc')?.classList.toggle('flipped', study.flipped);
         haptic('select');
     }
-    function rateCard(knewIt) {
+    function rateCard(knewIt, grade = knewIt ? 'easy' : 'again') {
         if (!study || !study.queue.length) return;
         study.reviews++;
         const idx = study.queue.shift();
         const card = study.data.cards[idx];
-        if (study.data.review && card?.wid) { study.rated = study.rated || new Set(); if (!study.rated.has(card.wid)) { study.rated.add(card.wid); weakRate(card.wid, knewIt); } }
+        window.Review?.rate(card, grade);
+        if (study.data.review && card?.wid) { study.rated = study.rated || new Set(); if (!study.rated.has(card.wid)) { study.rated.add(card.wid); weakRate(card.wid, grade === 'easy'); } }
         if (knewIt) { study.known++; haptic('success'); }
         else { study.queue.push(idx); haptic('nav'); }
         renderCard();
@@ -5124,6 +5165,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         body.append(studyEl('div', 'result-head', 'Deck complete!'),
             studyEl('div', 'result-sub', `You learned all ${total} cards in ${study.reviews} review${study.reviews === 1 ? '' : 's'}.`));
         const actions = studyEl('div', 'study-actions'); actions.style.width = '100%';
+        window.Review?.deckControls(body, study.data);
         const again = studyEl('button', 'btn-ui', 'Study again'); again.type = 'button';
         again.addEventListener('click', () => { body.classList.remove('study-result'); openStudy(study.data); });
         const done = studyEl('button', 'btn-ui', 'Done'); done.type = 'button'; done.addEventListener('click', closeStudy);
@@ -6441,6 +6483,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         window.KnowuraLiveAvatar?.hapticEvent('listening-start');
         flashOrbOnce(ORB_INTRO_GIF, 1500); // one-time "booting up" intro, then settles into idle/listening
         if (settings.voiceMode === 'seamless') vadLoop();
+        if (Review.pending) speakReply(Review.beginVoice(Review.pending));
     }
 
     // ─── PUSH TO TALK (used instead of the auto-listening VAD loop when settings.voiceMode === 'ptt') ──
@@ -6459,6 +6502,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
     }
 
     function endCall() {
+        window.Review?.stopVoice();
         const interruptedSpeech = callState === 'speaking' && currentReplyAudio && !currentReplyAudio.paused && !currentReplyAudio.ended;
         callAttempt++;
         callStarting = false;
@@ -6583,7 +6627,9 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
             if (!callActive || attempt !== callAttempt) return;
             if (!text) { enterListeningState(); return; }
             document.getElementById('liveTranscript').innerText = text;
-            await ask(text, { speak: true, fromVoice: true });
+            const response = globalThis.Review?.voiceAnswer(text);
+            if (response) await speakReply(response);
+            else await ask(text, { speak: true, fromVoice: true });
         } catch (e) {
             console.error('Transcription failed:', e);
             if (callActive && attempt === callAttempt) {
@@ -7291,11 +7337,11 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
             }).observe(el, { attributes: true, attributeFilter: ['class'] });
         });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') { if (document.getElementById('feedbackDashboard')?.classList.contains('open')) closeFeedbackDashboard(); else if (document.getElementById('limitOverlay')?.classList.contains('open')) closeLimit(); else if (study) closeStudy(); else menuEscape(); }
+            if (e.key === 'Escape') { if (document.getElementById('feedbackDashboard')?.classList.contains('open')) closeFeedbackDashboard(); else if (document.getElementById('limitOverlay')?.classList.contains('open')) closeLimit(); else if (document.getElementById('studyOverlay').classList.contains('open')) closeStudy(); else menuEscape(); }
             if (e.key !== 'Tab') return;
             const open = overlays.map(id => document.getElementById(id)).find(el => el?.classList.contains('open'));
             if (!open) return;
-            const f = [...open.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), [tabindex="0"]')].filter(x => x.offsetParent !== null);
+            const f = [...open.querySelectorAll('a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type=hidden]), [tabindex="0"]')].filter(x => x.offsetParent !== null);
             if (!f.length) return;
             const first = f[0], last = f[f.length - 1];
             if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }

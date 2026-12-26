@@ -16,6 +16,8 @@ const STUDY_TOOLS = [
                             type: "object",
                             properties: {
                                 question: { type: "string" },
+                                hint: { type: "string", description: "A clue without revealing the answer" },
+                                source: { type: "string", description: "Short exact quote from supplied notes when requested" },
                                 options: { type: "array", items: { type: "string" }, description: "3-4 answer choices, without letter prefixes" },
                                 answer_index: { type: "integer", description: "0-based index of the correct option" },
                                 explanation: { type: "string", description: "One or two sentences on why the answer is right" }
@@ -42,6 +44,7 @@ const STUDY_TOOLS = [
                         items: {
                             type: "object",
                             properties: {
+                                source: { type: "string", description: "Short exact quote from supplied notes when requested" },
                                 front: { type: "string", description: "Term or question (short)" },
                                 back: { type: "string", description: "Definition or answer (concise)" }
                             },
@@ -142,7 +145,7 @@ function sanitizeStudy(name, rawArgs) {
             const answer = Number(q?.answer_index);
             const question = clip(q?.question, 400);
             if (!question || options.length < 2 || !Number.isInteger(answer) || answer < 0 || answer >= options.length) continue;
-            questions.push({ question, options, answer, explanation: clip(q?.explanation, 400) });
+            questions.push({ question, options, answer, ...(q.hint && { hint: clip(q.hint, 200) }), ...(q.source && { source: clip(q.source, 350) }), explanation: clip(q?.explanation, 400) });
         }
         if (questions.length < 1) return null;
         return { type: "quiz", title: clip(args.title, 80) || "Quick quiz", questions };
@@ -152,7 +155,7 @@ function sanitizeStudy(name, rawArgs) {
         const cards = [];
         for (const c of args.cards.slice(0, 30)) {
             const front = clip(c?.front, 200), back = clip(c?.back, 400);
-            if (front && back) cards.push({ front, back });
+            if (front && back) cards.push({ front, back, ...(c.source && { source: clip(c.source, 350) }) });
         }
         if (cards.length < 1) return null;
         return { type: "flashcards", title: clip(args.title, 80) || "Flashcards", cards };

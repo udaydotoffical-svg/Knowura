@@ -154,6 +154,7 @@
         if (!el) return;
         el.innerHTML = '';
         const streak = streakInfo(), due = weakDue().length;
+        if (window.Review && !incognito) el.append(Review.home());
         if (streak > 0) {
             const c = document.createElement('span'); c.className = 'streak-chip' + (bump ? ' bump' : '');
             c.innerHTML = '<img src="assets/brand/k-mark.svg" alt=""> ';
@@ -198,6 +199,7 @@
 
     function openStudy(data) {
         if (!studyValid(data)) return;
+        window.Review?.cancel();
         const isQuiz = data.type === 'quiz';
         study = isQuiz
             ? { data, i: 0, score: 0, streak: 0, best: 0, missed: [], locked: false }
@@ -211,6 +213,7 @@
     }
 
     function closeStudy() {
+        window.Review?.cancel();
         document.getElementById('studyOverlay')?.classList.remove('open');
         const sb = document.getElementById('studyBody');
         sb.innerHTML = ''; sb.classList.remove('study-result');
@@ -243,14 +246,27 @@
             opts.append(b);
         });
         body.append(opts);
+        const hint = studyEl('button', 'btn-ui', 'Show hint');
+        hint.onclick = () => {
+            const wrong = q.options.findIndex((_, i) => i !== q.answer);
+            if (q.hint) hint.replaceWith(studyEl('div', 'q-feedback', q.hint));
+            else if (q.options.length > 2) {
+                opts.children[wrong].disabled = true;
+                opts.children[wrong].classList.add('dim');
+                hint.remove();
+            } else hint.replaceWith(studyEl('div', 'q-feedback', 'Try defining each option in your own words first.'));
+        };
+        body.append(hint);
         setTimeout(() => opts.querySelector('.q-opt')?.focus({ preventScroll: true }), 60);
     }
 
     function chooseOption(idx) {
-        if (!study || study.locked || study.data.type !== 'quiz') return;
+        if (!study || study.locked || study.data.type !== 'quiz' || document.querySelectorAll('#studyBody .q-opt')[idx]?.disabled) return;
         study.locked = true;
         const q = study.data.questions[study.i], total = study.data.questions.length;
         const correct = idx === q.answer;
+        document.querySelector('#studyBody > button.btn-ui')?.remove();
+        window.Review?.recordTopic(study.data.topic, correct);
         if (correct) { study.score++; study.streak++; study.best = Math.max(study.best, study.streak); haptic('success'); }
         else { study.streak = 0; study.missed.push({ q, chosen: idx }); weakAdd(q); haptic('error'); }
 
@@ -270,6 +286,7 @@
         const next = studyEl('button', 'btn-ui', study.i + 1 < total ? 'Next question →' : 'See results'); next.type = 'button';
         next.addEventListener('click', nextQuestion);
         actions.append(next);
+        if (q.verifiedSource) fb.append(studyEl('blockquote', 'review-source', 'From notes · ' + q.source));
         body.append(fb, actions);
         next.focus({ preventScroll: true });
         next.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -309,7 +326,9 @@
         if (study.missed.length) {
             const review = studyEl('button', 'btn-ui', `Review ${study.missed.length} missed`); review.type = 'button';
             review.addEventListener('click', () => { review.remove(); body.insertBefore(missedList(), actions); });
-            actions.prepend(review);
+            const practice = studyEl('button', 'btn-ui', 'Retry missed questions');
+            practice.onclick = () => openStudy({ ...study.data, questions: study.missed.map(item => item.q) });
+            actions.prepend(practice, review);
         }
         body.append(actions);
         haptic(pct >= 0.6 ? 'success' : 'nav');
@@ -375,22 +394,34 @@
         const got = studyEl('button', 'btn-ui btn-got', 'Got it ✓'); got.type = 'button';
         again.addEventListener('click', () => rateCard(false));
         got.addEventListener('click', () => rateCard(true));
-        actions.append(again, got);
-        body.append(meta, fc, studyEl('div', 'fc-hint', 'Tap the card (or press Space) to flip · ← Again · → Got it'), actions);
+        const hard = studyEl('button', 'btn-ui', 'Hard');
+        hard.onclick = () => rateCard(true, 'hard');
+        got.textContent = 'Easy';
+        actions.append(again, hard, got);
+        body.append(meta, fc, studyEl('div', 'fc-hint', 'Tap the card (or press Space) to flip · ← Again · → Easy'), actions);
+        if (card.verifiedSource) {
+            const quote = studyEl('blockquote', 'review-source', 'From notes · ' + card.source);
+            quote.hidden = true;
+            body.append(quote);
+        }
+        window.Review?.deckControls(body, study.data);
         setTimeout(() => fc.focus({ preventScroll: true }), 60);
     }
     function flipCard() {
         if (!study || study.data.type !== 'flashcards') return;
         study.flipped = !study.flipped;
+        const quote = document.querySelector('#studyBody .review-source');
+        if (quote) quote.hidden = !study.flipped;
         document.querySelector('#studyBody .fc')?.classList.toggle('flipped', study.flipped);
         haptic('select');
     }
-    function rateCard(knewIt) {
+    function rateCard(knewIt, grade = knewIt ? 'easy' : 'again') {
         if (!study || !study.queue.length) return;
         study.reviews++;
         const idx = study.queue.shift();
         const card = study.data.cards[idx];
-        if (study.data.review && card?.wid) { study.rated = study.rated || new Set(); if (!study.rated.has(card.wid)) { study.rated.add(card.wid); weakRate(card.wid, knewIt); } }
+        window.Review?.rate(card, grade);
+        if (study.data.review && card?.wid) { study.rated = study.rated || new Set(); if (!study.rated.has(card.wid)) { study.rated.add(card.wid); weakRate(card.wid, grade === 'easy'); } }
         if (knewIt) { study.known++; haptic('success'); }
         else { study.queue.push(idx); haptic('nav'); }
         renderCard();
@@ -405,6 +436,7 @@
         body.append(studyEl('div', 'result-head', 'Deck complete!'),
             studyEl('div', 'result-sub', `You learned all ${total} cards in ${study.reviews} review${study.reviews === 1 ? '' : 's'}.`));
         const actions = studyEl('div', 'study-actions'); actions.style.width = '100%';
+        window.Review?.deckControls(body, study.data);
         const again = studyEl('button', 'btn-ui', 'Study again'); again.type = 'button';
         again.addEventListener('click', () => { body.classList.remove('study-result'); openStudy(study.data); });
         const done = studyEl('button', 'btn-ui', 'Done'); done.type = 'button'; done.addEventListener('click', closeStudy);

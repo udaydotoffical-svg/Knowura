@@ -165,6 +165,11 @@
         .study-strip button { margin-left: auto; flex: none; padding: 5px 9px; border: 2px solid var(--ink); border-radius: 8px; background: var(--panel-strong); color: var(--text); font-size: 12px; cursor: pointer; }
         .pb-pick.on { color: var(--cyan); background: rgba(34, 229, 255, 0.16); }
         .study-home { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 16px; }
+        .review-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 0; border-bottom:1px solid #8884; }
+        .review-row strong { flex:1; min-width:115px; overflow-wrap:anywhere; }
+        .review-row small { display:block; font-weight:400; margin-top:4px; color:var(--text-dim); }
+        .review-field { width:100%; padding:12px; font:inherit; color:inherit; border:1px solid #8887; border-radius:12px; background:#80808012; }
+        .review-source { border-inline-start:3px solid #3896cc; padding:6px 12px; line-height:1.5; overflow-wrap:anywhere; }
         .study-home:empty { display: none; }
         .streak-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--panel-strong); color: var(--text); font-size: 13px; font-weight: 700; box-shadow: var(--shadow-sm); }
         button.streak-chip { cursor: pointer; }
