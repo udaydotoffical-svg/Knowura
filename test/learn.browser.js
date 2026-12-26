@@ -39,6 +39,10 @@ async function exercise(browser, width) {
     });
     await page.goto('https://knowura.test/?learn=canvas', { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => enterApp('Guest'));
+    async function capture(name) {
+        if (!process.env.SCREENSHOTS) return;
+        await page.screenshot({ path: 'screenshots/' + width + '-' + name + '.png', animations: 'disabled' });
+    }
     const panel = page.locator('#studyBody');
     const click = name => panel.getByRole('button', { name, exact: true }).click();
     const tool = async name => {
@@ -56,6 +60,7 @@ async function exercise(browser, width) {
     await page.mouse.move(board.x + 60, board.y + 60);
     await page.mouse.up();
     await click('Undo');
+    await capture('canvas');
     await tool('Debate');
     await panel.getByLabel(/^Debate topic/).fill('Longer school holidays');
     await panel.getByLabel('Make your case').fill('Students need more time to rest.');
@@ -63,6 +68,7 @@ async function exercise(browser, width) {
     await panel.getByText(/Counterpoint/).waitFor();
     await click('Get feedback');
     await panel.getByText(/Strong opening/).waitFor();
+    await capture('debate');
     await tool('Explain like I’m…');
     await panel.getByLabel('What should I explain?').fill('Gravity');
     for (const level of ['5', '10', '15']) {
@@ -70,10 +76,13 @@ async function exercise(browser, width) {
         await click('Explain');
         await panel.getByText('Level ' + level).waitFor();
     }
+    await capture('explain');
     await tool('Knowledge Galaxy');
     await panel.getByRole('button', { name: 'Plant cells' }).waitFor();
+    await capture('galaxy');
     await tool('Knowura Wrapped');
     await panel.getByText('Biology', { exact: true }).waitFor();
+    await capture('wrapped');
     await click('Plant cells');
     await page.locator('#studyOverlay').waitFor({ state: 'hidden' });
     await page.close();
