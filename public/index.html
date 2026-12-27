@@ -4578,7 +4578,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
                     ownerToken: ownerToken,
                     token: userToken,
                     ultraThink: ultraThinkMode,
-                    model: settings.modelChoice,
+                    model: opts.retry?.model || settings.modelChoice,
                     effort: settings.effortLevel,
                     studyMode: !!settings.studyMode
                 }),
@@ -4591,6 +4591,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
                 const err = new Error(errBody?.error || `Server error (${res.status})`);
                 err.userFacing = true;
                 err.retryable = res.status >= 500 || res.status === 429;
+                if (errBody?.retryModel === 'openai/gpt-oss-20b') err.retryModel = errBody.retryModel;
                 if (errBody?.limitReached) { err.limit = errBody; }
                 if (errBody?.blocked) { err.blocked = true; err.unchecked = !!errBody.unchecked; }
                 throw err;
@@ -4609,7 +4610,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
                 const inlineThink = /^\s*<think>([\s\S]*?)<\/think>\s*/i.exec(rawReply || '');
                 const reply = inlineThink ? rawReply.slice(inlineThink[0].length) : rawReply;
                 const reasoning = data.choices[0].message?.reasoning || (inlineThink ? inlineThink[1].trim() : '');
-                let html = '';
+                let html = opts.retry?.model ? `<small>Answered by Groq · ${escapeHtml(modelLabel(data.model))}</small>` : '';
                 const elapsedDs = Math.floor((performance.now() - thinkStart) / 100);
                 const summary = thinkDoneHTML('Thought for', elapsedDs, ultraAtSend) + REASONING_CHEV;
                 const body = reasoning ? renderMarkdown(reasoning.length > 6000 ? reasoning.slice(0, 6000) + '\n\n…' : reasoning) : '<p class="reasoning-empty">No thought process was returned for this reply.</p>';
@@ -4687,15 +4688,19 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
             if (e.retryable && !e.blocked && !opts.fromVoice) {
                 const actions = document.createElement('div');
                 actions.className = 'reply-enhancements';
-                const retry = document.createElement('button');
-                retry.type = 'button';
-                retry.textContent = 'Retry with selected model';
-                retry.onclick = () => {
-                    if (currentAskController || chatStore.activeChatId !== chatIdForTitle ||
-                        conversationMessages.at(-1) !== pendingTurn) return;
-                    ask(text, { retry: { atts, bubble: thinking } });
+                const addRetry = (label, model) => {
+                    const retry = document.createElement('button');
+                    retry.type = 'button';
+                    retry.textContent = label;
+                    retry.onclick = () => {
+                        if (currentAskController || chatStore.activeChatId !== chatIdForTitle ||
+                            conversationMessages.at(-1) !== pendingTurn) return;
+                        ask(text, { retry: { atts, bubble: thinking, model } });
+                    };
+                    actions.append(retry);
                 };
-                actions.append(retry);
+                if (e.retryModel) addRetry('Use Groq for this reply', e.retryModel);
+                addRetry('Retry with selected model');
                 thinking.after(actions);
             }
             if (opts.fromVoice) {

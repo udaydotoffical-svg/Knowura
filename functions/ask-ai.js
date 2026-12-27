@@ -161,10 +161,21 @@ function sanitizeSearchResults(results) {
             sources.push(source);
             // Give the answer and fact-check passes more context than the compact source card shows.
             evidence.push({ title, url: sourceUrl, host: url.hostname, snippet: content });
-            if (sources.length === 4) break;
+            if (sources.length === 8) break;
         } catch (e) { /* Ignore malformed or non-web source URLs. */ }
     }
-    return { sources, evidence };
+    // Keep the top hit, then prefer distinct publishers before filling spare slots.
+    if (sources.length <= 4) return { sources, evidence };
+    const chosen = [0];
+    const publishers = new Set([sourceDomainFromUrl(sources[0].url)]);
+    for (let i = 1; i < sources.length && chosen.length < 4; i++) {
+        const domain = sourceDomainFromUrl(sources[i].url);
+        if (!domain || publishers.has(domain)) continue;
+        chosen.push(i);
+        publishers.add(domain);
+    }
+    for (let i = 1; chosen.length < 4; i++) if (!chosen.includes(i)) chosen.push(i);
+    return { sources: chosen.map(i => sources[i]), evidence: chosen.map(i => evidence[i]) };
 }
 
 function sanitizeSources(results) { return sanitizeSearchResults(results).sources; }
@@ -196,7 +207,7 @@ async function runSearchVerification({ draft, question, evidence, model, timeout
     const sources = Array.isArray(evidence)
         ? evidence.filter(source => typeof source?.snippet === 'string' && source.snippet.trim()).slice(0, 4)
         : [];
-    const timeout = Math.min(4000, Number(timeoutMs) || 0);
+    const timeout = Math.min(6000, Number(timeoutMs) || 0);
     if (!model || typeof draft !== 'string' || !draft.trim() || distinctSourceDomains(sources).length < 2 || timeout < 1) return null;
     const controller = new AbortController();
     let timer;
@@ -214,7 +225,8 @@ async function runSearchVerification({ draft, question, evidence, model, timeout
                     { role: 'user', content: JSON.stringify({ question: String(question || '').slice(0, 380), draft: draft.slice(0, MAX_MESSAGE_CHARS), sources }) }
                 ],
                 response_format: { type: 'json_object' },
-                max_tokens: 120,
+                max_tokens: 768,
+                ...(/^openai\/gpt-oss-/.test(model) ? { reasoning_effort: "low" } : {}),
                 temperature: 0
             }),
             signal: controller.signal
@@ -261,8 +273,8 @@ async function webSearch(query) {
             body: JSON.stringify({
                 api_key: process.env.TAVILY_API_KEY,
                 query: query,
-                max_results: 4,
-                include_answer: true
+                max_results: 8,
+                include_answer: false
             })
         });
         if (!res.ok) return { status: 'error', text: '', sources: [] };
@@ -292,7 +304,8 @@ const SEARCH_PATTERNS = [
 
 function needsSearch(text) {
     const lower = String(text || "").toLowerCase();
-    return SEARCH_PATTERNS.some(re => re.test(lower));
+    const query = lower.replace(/\b(?:double|triple|halve|square|cube|round|multiply|divide|simplify) (?:this|that|the|my|your|our|previous|the previous) result\b/g, "");
+    return SEARCH_PATTERNS.some(re => re.test(query));
 }
 
 function sanitizeFeature(value) {
@@ -365,7 +378,7 @@ exports.handler = async (event, context) => {
             // A bare follow-up like "search it" / "look that up" has no topic of its own —
             // fold in the previous user message so the search query means something.
             const userTurns = messages.filter(m => m.role === "user");
-            const query = lastUserMsg.trim().length < 25 && userTurns.length > 1
+            const query = lastUserMsg.trim().length < 25 && userTurns.length > 1 && !/\b(search|google|look up|browse)\b/i.test(lastUserMsg)
                 ? `${textOf(userTurns[userTurns.length - 2].content).split(/\n\n\[Attached /)[0].slice(0, 200)} ${lastUserMsg}`.trim()
                 : lastUserMsg;
             searchQuery = query.slice(0, 380);
@@ -506,7 +519,7 @@ exports.handler = async (event, context) => {
             }
             return r;
         };
-        const requestStartedAt = Date.now(), REQUEST_BUDGET_MS = aura ? 240000 : 27000, VERIFY_RESERVE_MS = 4000;
+        const requestStartedAt = Date.now(), REQUEST_BUDGET_MS = aura ? 240000 : 27000, VERIFY_RESERVE_MS = 9000;
         const checkedSourceCount = distinctSourceDomains(searchEvidence).length;
         const canAttemptVerification = searchMeta?.status === 'ok' && checkedSourceCount >= 2 && !!verificationModel;
         const answerDeadline = requestStartedAt + (canAttemptVerification ? REQUEST_BUDGET_MS - VERIFY_RESERVE_MS : REQUEST_BUDGET_MS);
@@ -529,7 +542,10 @@ exports.handler = async (event, context) => {
             // The client message is generic on purpose; the real reason goes to the server log only.
             console.warn("Chat provider returned", response.status);
             if (aura && response.status === 400) return json(400, { error: "Aura could not process this request. Try a shorter message or a new chat." });
-            if (aura && response.status === 429) return json(429, { error: "Aura has reached a usage limit. Choose a Groq model or try again later." });
+            if (aura && response.status === 429) return json(429, {
+                error: "Aura has reached a usage limit. Try a Groq model or wait and retry.",
+                retryModel: available.find(m => m.id === "openai/gpt-oss-20b")?.id
+            });
             if (aura) return json(503, { error: "Aura is unavailable right now. Choose a Groq model from the model menu or try again later." });
             return response.status === 429
                 ? json(429, { error: "The AI is busy right now — please try again in a moment." })
@@ -567,20 +583,30 @@ exports.handler = async (event, context) => {
                 msg = data.choices[0].message;
             }
             if (searchMeta.status === 'ok' && canAttemptVerification && typeof msg?.content === 'string' && msg.content.trim()) {
-                const remaining = REQUEST_BUDGET_MS - (Date.now() - requestStartedAt);
-                const verification = await runSearchVerification({
+                const verifyUntil = Math.min(requestStartedAt + REQUEST_BUDGET_MS, Date.now() + VERIFY_RESERVE_MS);
+                const check = model => runSearchVerification({
                     draft: msg.content,
                     question: searchQuery,
                     evidence: searchEvidence,
-                    model: verificationModel,
-                    timeoutMs: Math.min(VERIFY_RESERVE_MS, remaining)
+                    model,
+                    timeoutMs: verifyUntil - Date.now()
                 });
+                let verification = await check(verificationModel);
+                // Only recover from a missing verdict. Never override a negative finding.
+                if (!verification && verifyUntil - Date.now() > 1200) {
+                    const alternate = chooseVerificationModel(available.filter(m => m.id !== verificationModel), chosen);
+                    if (alternate) verification = await check(alternate);
+                }
                 if (isSearchVerificationPositive(verification, searchEvidence)) {
                     searchMeta.verified = true;
                     searchMeta.checkedSources = checkedSourceCount;
                     searchMeta.verificationNote = 'AI cross-check (not a guarantee): the checker judged every material factual claim supported by retrieved snippets, with no source conflicts detected.';
                 } else {
-                    msg.content = SEARCH_UNVERIFIED_REPLY;
+                    msg.content = !verification
+                        ? "I found sources, but the independent check didn't finish. You can open the sources below or retry."
+                        : !verification.sourcesDoNotConflict
+                            ? "I couldn't verify a single answer because the sources disagree. Compare the linked sources below."
+                            : SEARCH_UNVERIFIED_REPLY;
                     searchMeta.verified = false;
                     searchMeta.checkedSources = verification ? checkedSourceCount : 0;
                     searchMeta.verificationNote = verification
@@ -589,6 +615,9 @@ exports.handler = async (event, context) => {
                 }
             } else {
                 if (msg) msg.content = unverifiedSearchReply(searchMeta.status);
+                if (searchMeta.status === 'ok' && checkedSourceCount < 2) {
+                    msg.content = "I couldn't verify this across two independent publishers. You can read the sources I found below.";
+                }
                 searchMeta.verified = false;
                 searchMeta.checkedSources = 0;
                 searchMeta.verificationNote = searchMeta.status === 'no-results'

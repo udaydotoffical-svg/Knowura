@@ -123,3 +123,49 @@ test('Aura retries temporary failures once, reuses queued jobs and respects quot
     assert.equal(await run([queued, event('event: error\ndata: "quota exceeded"')], 'POST GET'), 429);
     assert.equal(await run([queued, event('event: heartbeat\ndata: null')], 'POST GET'), 503);
 });
+
+test('Math follow-ups stay in chat while current results still use search', () => {
+    assert.equal(_test.needsSearch('Double that result. Respond with the number only.'), false);
+    assert.equal(_test.needsSearch('Look up the latest election results'), true);
+});
+
+test('Search retains distinct publishers beyond the first four results', () => {
+    const results = Array.from({ length: 5 }, (_, i) => ({ url: 'https://example.org/' + i, content: 'First publisher' }));
+    results.push({ url: 'https://example.com/article', content: 'Second publisher' });
+    const { sources, evidence } = _test.sanitizeSearchResults(results);
+    assert.equal(sources.length, 4);
+    assert.equal(_test.distinctSourceDomains(evidence).length, 2);
+    assert.deepEqual(sources.map(s => s.url), evidence.map(e => e.url));
+});
+
+test('A missing search verdict gets a second checker, a negative verdict is final', async t => {
+    const groq = 'openai/gpt-oss-20b';
+    let verdict;
+    const checks = [];
+    t.after(_test.setDependenciesForTests({
+        getChatModels: async () => [groq, 'openai/gpt-oss-120b', 'qwen/qwen3'].map(id => ({ id })),
+        fetch: async (url, options) => {
+            const payload = JSON.parse(options.body);
+            if (url.includes('tavily.com')) return { ok: true, json: async () => ({
+                results: ['example.org', 'example.com'].map(host => ({ url: 'https://' + host, content: 'The answer is 42.' }))
+            }) };
+            let content = 'The answer is 42.';
+            if (payload.response_format) {
+                checks.push(payload.model);
+                content = checks.length === 1 ? verdict : JSON.stringify({ all_material_claims_supported: true, sources_do_not_conflict: true });
+            }
+            return { ok: true, json: async () => ({ choices: [{ message: { content } }] }) };
+        }
+    }));
+    const run = async () => JSON.parse((await require('../functions/ask-ai').handler({
+        httpMethod: 'POST', headers: { host: 'knowura.test' },
+        body: JSON.stringify({ ownerToken, model: groq, messages: [{ role: 'user', content: 'Search for the answer' }] })
+    })).body);
+    verdict = 'truncated';
+    assert.equal((await run()).search.verified, true);
+    assert.equal(new Set(checks).size, 2);
+    checks.length = 0;
+    verdict = JSON.stringify({ all_material_claims_supported: false, sources_do_not_conflict: true });
+    assert.equal((await run()).search.verified, false);
+    assert.equal(checks.length, 1);
+});
