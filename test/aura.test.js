@@ -62,7 +62,7 @@ test('Aura replaces the old automatic default and the menu remembers a Groq sele
     const menu = {};
     const settings = { modelChoice: groq };
     const ui = require('node:vm').runInNewContext(picker + '\n({loadModels, setModelChoice})', {
-        settings, escapeHtml: s => s, document: { querySelectorAll: () => [menu] },
+        settings, AbortSignal, escapeHtml: s => s, document: { querySelectorAll: () => [menu] },
         saveSettings() {}, syncModelSelectors() {}, renderAssistantModelSelect() {},
         fetch: async () => ({ ok: true, json: async () => ({ defaultModel: AURA, models }) })
     });
@@ -97,4 +97,27 @@ test('Private Space sends one queued request and reads the final Gradio event', 
     assert.equal(auraConfig(), null);
     delete process.env.AURA_SPACE_URL;
     delete process.env.AURA_SPACE_TOKEN;
+});
+
+test('Aura retries temporary failures once, reuses queued jobs and respects quota', async () => {
+    const { callSpace } = require('../functions/_lib/_aura');
+    const queued = { ok: true, json: async () => ({ event_id: 'job' }) };
+    const event = text => ({ ok: true, text: async () => text });
+    const success = event('event: complete\ndata: ["56"]\n\n');
+    const busy = { ok: false, status: 503, text: async () => 'busy' };
+    async function run(responses, expected) {
+        const methods = [];
+        const result = await callSpace(async (_, options) => {
+            methods.push(options.method || 'GET');
+            return responses.shift();
+        }, { endpoint: 'https://example.hf.space/gradio_api/call/reply' }, {}, Date.now() + 60000, async () => {});
+        assert.deepEqual(methods, expected.split(' '));
+        return result.status;
+    }
+    assert.equal(await run([busy, queued, success], 'POST POST GET'), 200);
+    assert.equal(await run([queued, busy, success], 'POST GET GET'), 200);
+    assert.equal(await run([queued, event('event: error\ndata: null'), queued, success], 'POST GET POST GET'), 200);
+    assert.equal(await run([busy, busy], 'POST POST'), 503);
+    assert.equal(await run([queued, event('event: error\ndata: "quota exceeded"')], 'POST GET'), 429);
+    assert.equal(await run([queued, event('event: heartbeat\ndata: null')], 'POST GET'), 503);
 });

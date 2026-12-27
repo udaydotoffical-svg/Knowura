@@ -523,7 +523,8 @@ exports.handler = async (event, context) => {
             // The client message is generic on purpose; the real reason goes to the server log only.
             console.warn("Chat provider returned", response.status);
             if (aura && response.status === 400) return json(400, { error: "Aura could not process this request. Try a shorter message or a new chat." });
-            if (aura) return json(response.status === 429 ? 429 : 503, { error: "Aura is unavailable right now. Choose a Groq model from the model menu or try again later." });
+            if (aura && response.status === 429) return json(429, { error: "Aura has reached a usage limit. Choose a Groq model or try again later." });
+            if (aura) return json(503, { error: "Aura is unavailable right now. Choose a Groq model from the model menu or try again later." });
             return response.status === 429
                 ? json(429, { error: "The AI is busy right now — please try again in a moment." })
                 : json(502, { error: "The AI service had a problem. Please try again." });

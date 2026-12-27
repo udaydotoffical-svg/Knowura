@@ -42,7 +42,8 @@ async function getCatalog() {
 }
 
 async function getChatModels() {
-    const models = (await getGroqModels()).filter(m => m.id !== AURA);
+    const models = (await getGroqModels()).filter(m => m.id !== AURA && m.id !== 'allam-2-7b');
+    if (!models.length) models.push(...FALLBACK);
     return auraConfig() ? [{ id: AURA, label: "Knowura Aura 1", context_window: 8192 }, ...models] : models;
 }
 

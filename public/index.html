@@ -3280,8 +3280,12 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
 
     // ─── MODEL SELECTOR (Aura and Groq) ──
 
-    let DEFAULT_MODEL_ID = 'openai/gpt-oss-20b';
+    let DEFAULT_MODEL_ID = 'knowura-aura-1';
     let availableModels = [];
+    // Migrate automatic OSS defaults before the first paint or chat request.
+    if (!settings.modelPicked && ['oss', 'openai/gpt-oss-20b'].includes(settings.modelChoice)) {
+        settings.modelChoice = '';
+    }
 
     function modelLabel(id) { return id === 'knowura-aura-1' ? 'Knowura Aura 1' : (id || '').split('/').pop(); }
 
@@ -3295,7 +3299,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
     async function loadModels() {
         let live = false;
         try {
-            const res = await fetch('/.netlify/functions/models');
+            const res = await fetch('/.netlify/functions/models', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
             if (!res.ok) throw new Error('models ' + res.status);
             const data = await res.json();
             if (Array.isArray(data.models) && data.models.length) {
@@ -3305,19 +3309,20 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
             }
         } catch (e) { console.warn('Could not load the live model list:', e); }
 
-        // Older builds automatically saved GPT-OSS 20B even without a menu click.
-        const oldDefault = !settings.modelPicked && settings.modelChoice === 'openai/gpt-oss-20b';
-        let choice = oldDefault ? DEFAULT_MODEL_ID : normalizeModelChoice(settings.modelChoice);
+        let choice = normalizeModelChoice(settings.modelChoice);
         if (live) {
             if (!availableModels.some(m => m.id === choice)) {
                 choice = availableModels.some(m => m.id === DEFAULT_MODEL_ID) ? DEFAULT_MODEL_ID : availableModels[0].id;
             }
         } else {
             // offline/failed: keep the saved choice selectable rather than silently swapping it
-            availableModels = [...new Set([choice, DEFAULT_MODEL_ID])].map(id => ({ id, label: modelLabel(id) }));
+            availableModels = [...new Set([choice, DEFAULT_MODEL_ID, 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'])].map(id => ({ id, label: modelLabel(id) }));
         }
-        settings.modelChoice = choice;
-        saveSettings();
+        // Never persist a temporary fallback after a failed lookup.
+        if (live && settings.modelChoice !== choice) {
+            settings.modelChoice = choice;
+            try { saveSettings(); } catch { /* storage may be full */ }
+        }
         renderModelMenus();
         syncModelSelectors();
     }
@@ -3336,7 +3341,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
     function setModelChoice(value) {
         settings.modelChoice = value;
         settings.modelPicked = true;
-        saveSettings();
+        try { saveSettings(); } catch { /* keep the in-memory choice */ }
         syncModelSelectors();
     }
 

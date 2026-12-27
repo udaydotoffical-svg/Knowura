@@ -24,7 +24,22 @@ function auraConfig() {
     };
 }
 
-async function callSpace(fetch, config, payload, deadline) {
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function callSpace(fetch, config, payload, deadline, pause = wait) {
+    // Only resubmit after a rejected request or an explicitly failed Gradio job.
+    // If the status of a queued job is unknown, never generate a duplicate.
+    const result = await submitSpace(fetch, config, payload, deadline, pause);
+    if (!result.retryable || deadline - Date.now() < 15000) return result;
+    await pause(2200);
+    return submitSpace(fetch, config, payload, deadline, pause);
+}
+
+function spaceError(status, retryable = false) {
+    return { ok: false, status, retryable, json: async () => ({}) };
+}
+
+async function submitSpace(fetch, config, payload, deadline, pause) {
     const options = {
         headers: { ...config.headers, 'Content-Type': 'application/json' },
         redirect: 'error',
@@ -33,15 +48,30 @@ async function callSpace(fetch, config, payload, deadline) {
     const start = await fetch(config.endpoint, {
         ...options, method: 'POST', body: JSON.stringify({ data: [JSON.stringify(payload)] })
     });
-    if (!start.ok) return start;
+    if (!start.ok) {
+        const reason = await start.text().catch(() => '');
+        if (/quota|rate limit/i.test(reason)) return spaceError(429);
+        return spaceError(start.status, [502, 503].includes(start.status));
+    }
     const { event_id } = await start.json();
     if (!/^[a-z0-9_-]{1,100}$/i.test(event_id || '')) throw Error('Invalid event');
-    const stream = await fetch(config.endpoint + '/' + event_id, options);
+    const readEvent = () => fetch(config.endpoint + '/' + event_id, options);
+    let stream = await readEvent().catch(() => null);
+    if ((!stream || [502, 503, 504].includes(stream.status)) && deadline - Date.now() > 5000) {
+        await pause(1000);
+        stream = await readEvent();
+    }
+    if (!stream) return spaceError(503);
     if (!stream.ok) return stream;
     const events = (await stream.text()).split(/\r?\n\r?\n/);
     const complete = events.find(e => /^event: complete\s*$/m.test(e));
     const line = complete?.split(/\r?\n/).find(s => s.startsWith('data:'));
-    if (!line) return { ok: false, status: 503, json: async () => ({}) };
+    if (!line) {
+        const failure = events.find(e => /^event: error\s*$/m.test(e));
+        if (/quota|rate limit/i.test(failure || '')) return spaceError(429);
+        if (/shorten|too long|context length/i.test(failure || '')) return spaceError(400);
+        return spaceError(503, Boolean(failure));
+    }
     const [content] = JSON.parse(line.slice(5));
     if (typeof content !== 'string') throw Error('Invalid answer');
     const message = { role: 'assistant', content };
