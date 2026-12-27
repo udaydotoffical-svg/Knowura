@@ -214,6 +214,7 @@
 
     function closeStudy() {
         window.Learn?.cancel();
+        window.Studio?.close();
         window.Review?.cancel();
         document.getElementById('studyOverlay')?.classList.remove('open');
         const sb = document.getElementById('studyBody');

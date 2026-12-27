@@ -430,12 +430,17 @@ test('native release signing is external and Electron trusts only the HTTPS app 
     assert.doesNotMatch(desktop, /function hostOf\(/);
 });
 
-test('the site is installable as an app: manifest id, a no-cache service worker, and an Install app button', () => {
+test('the site is installable as an app: manifest id, an offline review service worker, and an Install app button', () => {
     const m = JSON.parse(pub('site.webmanifest'));
     assert.equal(m.id, '/');
     assert.equal(m.display, 'standalone');
     assert.match(pub('sw.js'), /addEventListener\('fetch'/);
-    assert.doesNotMatch(pub('sw.js'), /caches\./); // never caches, so nothing can go stale
+    const worker = pub('sw.js');
+    assert.match(worker, /cache.add\(new Request\('\/offline.html'/);
+    assert.match(worker, /request.mode === 'navigate'/);
+    assert.match(worker, /request.method === 'POST' && url.pathname === '\/share'/);
+    assert.equal(m.share_target.action, '/share');
+    assert.doesNotMatch(worker, /\.put\(request|\.addAll\(|\.netlify|\/api\//);
     const h = pub('index.html');
     assert.match(h, /id="installSection" hidden/);
     assert.match(h, /addEventListener\('beforeinstallprompt'/);
@@ -820,7 +825,7 @@ test('boot counter: once per session, main page only, waits for the app, never t
     assert.match(h, /\.boot-num \{ font-size: min\(38vw, 48vh\); line-height: \.82; letter-spacing: -\.04em;/);
     assert.match(h, /var\(--cyan, #22e5ff\)/); assert.match(h, /var\(--ink, #000\)/);
     assert.doesNotMatch(h, /kw-boot|kwb-/);
-    assert.equal(fs.readFileSync(path.join(__dirname, '..', 'public/sw.js'), 'utf8').includes('boot'), false, 'service worker untouched (nothing is cached)');
+    assert.equal(fs.readFileSync(path.join(__dirname, '..', 'public/sw.js'), 'utf8').includes('boot'), false, 'offline review is independent of the intro');
 });
 
 test('study mode, reply tools, follow-ups, streaks, weak spots and accessibility are wired', () => {

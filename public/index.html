@@ -2371,6 +2371,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
                 <svg class="icon"><use href="#icon-search"/></svg>
                 <input type="text" id="chatSearchInput" placeholder="Search chats…" oninput="filterChatList(this.value)">
             </div>
+            <button type="button" class="streak-chip folder-link" onclick="Learn.open('notebook')">Notebooks &amp; pins</button>
             <div id="chatList" class="chat-list"></div>
             <div class="sidebar-footer">
                 <div id="miniPlayer" class="mini-player">
@@ -2437,6 +2438,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
                     <div id="ultraBadge" class="ultra-badge" style="display:none;"><svg class="icon"><use href="#icon-bolt"/></svg> Ultra</div>
                     <img id="liveOrb" class="orb-gif" alt="" aria-hidden="true" style="visibility:hidden">
                 </div>
+                <button type="button" class="streak-chip" onclick="Studio.orb()">Switch voice orb</button>
                 <div id="liveStatus" class="live-status" role="status" aria-live="polite" aria-atomic="true">Connecting…</div>
                 <div id="liveTranscript" class="live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label="Voice transcript"></div>
                 <div class="call-controls">
@@ -2948,6 +2950,8 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
     </div>
 
 <link rel="stylesheet" href="/assets/ui/learn.css">
+<script src="/assets/ui/studio.js"></script>
+<script src="/assets/ui/lab.js"></script>
 <script src="/assets/ui/learn.js"></script>
 <script src="/assets/ui/review.js"></script>
 <script>
@@ -4560,6 +4564,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     messages: messagesForServer(),
+                    personality: settings.personality,
                     memory: getMemory(),
                     ownerToken: ownerToken,
                     token: userToken,
@@ -4948,6 +4953,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
 
     function closeStudy() {
         window.Learn?.cancel();
+        window.Studio?.close();
         window.Review?.cancel();
         document.getElementById('studyOverlay')?.classList.remove('open');
         const sb = document.getElementById('studyBody');
@@ -5457,6 +5463,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         renderChatList();
         maybeOfferVoiceLaunch();
         window.Learn?.launchWidget();
+        window.Studio?.restore();
         syncAssistantLink();
     }
 
@@ -5774,13 +5781,13 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         const list = document.getElementById('chatList');
         if (!list) return;
         const q = (filter ?? document.getElementById('chatSearchInput')?.value ?? '').trim().toLowerCase();
-        const sorted = [...chatStore.chats].sort((a, b) => b.updatedAt - a.updatedAt);
+        const sorted = window.Studio?.orderedChats() || [...chatStore.chats].sort((a, b) => b.updatedAt - a.updatedAt);
         const filtered = q ? sorted.filter(c => c.title.toLowerCase().includes(q)) : sorted;
         if (!filtered.length) { list.innerHTML = `<div class="chat-list-empty">${incognito ? 'Incognito — nothing here is saved' : 'No chats yet'}</div>`; return; }
         list.innerHTML = filtered.map(c => `
             <div class="chat-list-item${c.id === chatStore.activeChatId ? ' active' : ''}" data-id="${c.id}" onclick="switchChat('${c.id}')">
                 <svg class="icon chat-icon"><use href="#icon-chat"/></svg>
-                <span class="chat-title">${escapeHtml(c.title)}</span>
+                <span class="chat-title">${escapeHtml(window.Studio?.label(c) || c.title)}</span>
                 <span class="chat-actions">
                     <button class="chat-action-btn" onclick="event.stopPropagation(); renameChat('${c.id}')" title="Rename"><svg class="icon"><use href="#icon-edit"/></svg></button>
                     <button class="chat-action-btn" onclick="event.stopPropagation(); deleteChat('${c.id}')" title="Delete"><svg class="icon"><use href="#icon-trash"/></svg></button>
@@ -7347,7 +7354,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
             if (e.key === 'Escape') { if (document.getElementById('feedbackDashboard')?.classList.contains('open')) closeFeedbackDashboard(); else if (document.getElementById('limitOverlay')?.classList.contains('open')) closeLimit(); else if (document.getElementById('studyOverlay').classList.contains('open')) closeStudy(); else menuEscape(); }
             if (e.key !== 'Tab') return;
             const open = overlays.map(id => document.getElementById(id)).find(el => el?.classList.contains('open'));
-            if (!open) return;
+            if (!open || open.classList.contains('split-canvas')) return;
             const f = [...open.querySelectorAll('a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type=hidden]), [tabindex="0"]')].filter(x => x.offsetParent !== null);
             if (!f.length) return;
             const first = f[0], last = f[f.length - 1];

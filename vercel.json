@@ -44,6 +44,14 @@
       "destination": "/api/misc?op=owner-enable"
     },
     {
+      "source": "/.netlify/functions/weather",
+      "destination": "/api/misc?op=weather"
+    },
+    {
+      "source": "/.netlify/functions/rooms",
+      "destination": "/api/misc?op=rooms"
+    },
+    {
       "source": "/.netlify/functions/feedback",
       "destination": "/api/misc?op=feedback"
     },

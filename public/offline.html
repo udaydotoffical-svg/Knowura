@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Knowura · Offline review</title>
+<style>
+*{box-sizing:border-box}body{background:#08122b;color:#f6faff;font:17px/1.5 system-ui;margin:8vh auto;padding:18px;max-width:600px}
+button,select{padding:14px;border:2px solid #000;box-shadow:3px 4px #000;border-radius:15px;color:inherit;background:#193d87;font:inherit;cursor:pointer}
+select,#card{width:100%}#card{min-height:230px;background:#14305a;margin:16px 0;font-size:22px;overflow-wrap:anywhere}
+a,b{color:#22e5ff}#next{background:#22e5ff;color:#04192d}nav{display:flex;flex-wrap:wrap;gap:10px}
+</style>
+<a href="/">← Knowura</a>
+<h1>Offline review</h1>
+<p id="empty">Open Review while online and enable offline access for a saved deck.</p>
+<main hidden>
+<select aria-label="Offline deck"></select>
+<p><b></b></p>
+<button id="card" aria-live="polite"></button>
+<nav><button id="again">Again</button><button id="next">Got it</button><button id="remove">Remove copy</button></nav>
+</main>
+<script>
+const decks = JSON.parse(localStorage.getItem('kw_offline') || '[]');
+const picker = document.querySelector('select');
+const card = document.querySelector('#card');
+let queue, flipped;
+function show() {
+    flipped = false;
+    document.querySelector('b').textContent = queue.length ? queue.length + ' left · Tap to flip' : 'Deck complete';
+    card.textContent = queue[0]?.front || 'Review again';
+    document.querySelector('#again').disabled = document.querySelector('#next').disabled = !queue.length;
+}
+function reset() {
+    queue = decks[picker.selectedIndex].cards.slice();
+    show();
+}
+if (decks.length) {
+    document.querySelector('main').hidden = false;
+    document.querySelector('#empty').hidden = true;
+    decks.forEach((d, i) => picker.add(new Option(d.title, i)));
+    picker.onchange = reset;
+    reset();
+}
+card.onclick = () => {
+    if (!queue.length) return reset();
+    flipped = !flipped;
+    card.textContent = flipped ? queue[0].back : queue[0].front;
+};
+document.querySelector('#next').onclick = () => { queue.shift(); show(); };
+document.querySelector('#again').onclick = () => { queue.push(queue.shift()); show(); };
+document.querySelector('#remove').onclick = () => {
+    decks.splice(picker.selectedIndex, 1);
+    localStorage.setItem('kw_offline', JSON.stringify(decks));
+    location.reload();
+};
+</script>
+</html>

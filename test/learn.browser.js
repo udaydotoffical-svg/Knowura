@@ -12,6 +12,11 @@ async function mock(route) {
     if (url.hostname !== 'knowura.test') return route.abort();
     if (url.pathname === '/.netlify/functions/ask-ai') {
         const { feature } = req.postDataJSON();
+        if (feature?.type === 'experiment') return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({
+            mode: 0, values: [20, 1.6], explanation: 'Lunar gravity'
+        }) } }] } });
+        if (!feature) return route.fulfill({ json: { choices: [{ message: { content: 'Quiz' } }],
+            study: { type: 'quiz', questions: [{ question: 'Two plus two?', options: ['Three', 'Four'], answer: 1 }] } } });
         const content = feature.finish ? 'Strong opening' : feature.level ? 'Level ' + feature.level : 'Counterpoint';
         const nodes = [{ label: 'Light', detail: 'Sunlight' }, { label: 'Energy', detail: 'Stored sugar' }];
         return route.fulfill({ json: { choices: [{ message: { content } }], visual: { type: 'concept-map', nodes } } });
@@ -80,6 +85,42 @@ async function exercise(browser, width) {
     await tool('Knowledge Galaxy');
     await panel.getByRole('button', { name: 'Plant cells' }).waitFor();
     await capture('galaxy');
+    await tool('AI Playground');
+    await panel.getByRole('textbox').fill('Drop a rock on the Moon');
+    await click('Create experiment');
+    await panel.getByText('Lunar gravity').waitFor();
+    await panel.getByText(/Fall time 5.00/).waitFor();
+    await capture('playground');
+    await tool('Virtual Science Lab');
+    await panel.getByLabel('Experiment', { exact: true }).selectOption('Series circuit');
+    await panel.getByText(/15.15 mA/).waitFor();
+    await tool('Boss Battle');
+    await panel.getByLabel('Battle topic').fill('Math');
+    await click('Challenge the Comet Crab');
+    await click('Four');
+    await click('Continue');
+    await panel.getByText('You defeated the Comet Crab!').waitFor();
+    await tool('Time Machine');
+    await panel.getByRole('textbox').fill('Ancient Rome');
+    await click('Travel');
+    await panel.getByText('Counterpoint').waitFor();
+    await tool('AI Notebook');
+    await panel.getByLabel('New subject folder').fill('Plants');
+    await click('Create folder');
+    await click('Move chat to folder');
+    await click('Pin');
+    await panel.getByLabel('Notes and PDF text').fill('Cells');
+    await click('Save notes');
+    await tool('Memory manager');
+    await click('Add fact');
+    await panel.getByLabel('Remembered fact').last().fill('Learning botany');
+    await click('Save memory');
+    await tool('Personalize');
+    await panel.getByLabel('AI personality').selectOption('Professor');
+    await tool('Study guides');
+    await panel.getByRole('textbox').fill('Plant cells');
+    await click('Build guide');
+    await panel.getByText('Download Markdown').waitFor();
     await tool('Knowura Wrapped');
     await panel.getByText('Biology', { exact: true }).waitFor();
     await capture('wrapped');

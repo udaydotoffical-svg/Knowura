@@ -63,7 +63,7 @@ window.Review = (() => {
             openStudy({ type: 'flashcards', title: 'Daily review', cards: current, review: true });
         });
         start.disabled = !cards.length;
-        body.append(start);
+        body.append(start, button('Open offline copies', () => location.assign('/offline.html')));
         if (weakDue().length) body.append(button('Review weak spots · ' + weakDue().length, startWeakReview));
         body.append(studyEl('strong', '', 'Saved decks on this device'));
         const state = read();
@@ -75,6 +75,17 @@ window.Review = (() => {
             info.append(studyEl('small', '', next <= today() ? 'Due today' : 'Next review · ' + next));
             row.append(info,
                 button('Study · ' + deck.cards.length, () => openStudy(deck)),
+                button('Save offline', async () => {
+                    if (!await showConfirm('Anyone using this browser can review this separate copy, even after logout. Remove it from Offline review.', 'Save for offline use?', 'Save')) return;
+                    try {
+                        const cache = await caches.open('kw-offline-v1');
+                        if (!await cache.match('/offline.html')) throw new Error();
+                        const copies = kwStore.get('kw_offline', []).filter(copy => copy.id !== deck.id);
+                        copies.push({ id: deck.id, title: deck.title, cards: deck.cards.map(({ front, back }) => ({ front, back })) });
+                        localStorage.setItem('kw_offline', JSON.stringify(copies));
+                        kwSay('Offline copy saved');
+                    } catch { showAlert('Offline storage unavailable. Reload online and try again.'); }
+                }),
                 button('Remove', async () => {
                     if (!await showConfirm('Remove this deck and its review history?', deck.title, 'Remove')) return;
                     const current = read();

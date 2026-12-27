@@ -1,0 +1,3 @@
+<resources>
+    <string name="share_target" translatable="false">{\"action\": \"https://knowura.vercel.app/share\", \"method\": \"POST\", \"enctype\": \"multipart/form-data\", \"params\": {\"title\": \"title\", \"text\": \"text\", \"url\": \"url\", \"files\": [{\"name\": \"files\", \"accept\": [\"image/*\", \"application/pdf\", \"text/plain\"]}]}}</string>
+</resources>

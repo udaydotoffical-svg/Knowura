@@ -4,6 +4,8 @@
 const { toVercelHandler } = require('../functions/_lib/_vercelAdapter');
 
 const HANDLERS = {
+    'rooms': toVercelHandler(require('../functions/rooms').handler),
+    'weather': toVercelHandler(require('../functions/weather').handler),
     'device-link': toVercelHandler(require('../functions/device-link').handler),
     'device-session': toVercelHandler(require('../functions/device-session').handler),
     'models': toVercelHandler(require('../functions/models').handler),

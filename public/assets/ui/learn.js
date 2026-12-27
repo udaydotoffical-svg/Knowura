@@ -1,5 +1,6 @@
 window.Learn = (() => {
     const tools = { canvas: 'Interactive Canvas', debate: 'Debate', explain: 'Explain like I’m…', galaxy: 'Knowledge Galaxy', wrapped: 'Knowura Wrapped' };
+    Object.assign(tools, Studio.names, Lab.names);
     let current;
     const el = (tag, text, cls) => studyEl(tag, cls, text);
     function button(label, fn) {
@@ -44,7 +45,10 @@ window.Learn = (() => {
         else if (name === 'explain') explain(panel, topic, context);
         else if (name === 'galaxy') galaxy(panel);
         else if (name === 'wrapped') wrapped(panel);
+        else if (Object.hasOwn(Studio.names, name)) Studio.render(name, panel, { el, button, field, row, select, answer, run });
+        else if (Object.hasOwn(Lab.names, name)) Lab.render(name, panel, { el, button, field, row, select, answer, run });
         else for (const [key, label] of Object.entries(tools)) panel.append(button(label, () => open(key)));
+        if (!name) panel.classList.add('tool-grid');
         body.scrollTop = 0;
     }
 
@@ -209,7 +213,14 @@ window.Learn = (() => {
                 return '';
             });
         });
-        panel.append(input, generate, status, board, caption, row(previous, next,
+        const split = button('Split with chat', () => {
+            const overlay = document.getElementById('studyOverlay');
+            const enabled = overlay.classList.toggle('split-canvas');
+            document.body.classList.toggle('canvas-open', enabled);
+            overlay.setAttribute('aria-modal', String(!enabled));
+            split.textContent = enabled ? 'Full canvas' : 'Split with chat';
+        });
+        panel.append(split, input, generate, status, board, caption, row(previous, next,
             button('Undo', () => { strokes.pop(); paint(); }),
             button('Clear ink', () => { strokes.length = 0; paint(); })));
         paint();
