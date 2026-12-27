@@ -4,7 +4,7 @@ Use a private Gradio Space on ZeroGPU. Keep the four files from inference/space 
 
 Set AURA_SPACE_URL in Vercel to the Space's HTTPS origin ending in .hf.space. Set AURA_SPACE_TOKEN to a fine-grained Hugging Face read token scoped to this private Space. Keep GROQ_API_KEY configured. Redeploy the updated checkout, then follow the verification steps below, checking the Space logs when using Hugging Face.
 
-The Space takes priority over Modal. Shared GPU queues and daily quotas can interrupt availability. Select a Groq model in the menu if Aura is busy. Remove both AURA_SPACE variables to disable this connection.
+The Space takes priority over Modal. Shared GPU queues and daily quotas can interrupt availability. The website uses Groq as a backup on startup failures, quota errors and timeouts. A temporary cooldown avoids resending every turn to a busy Space. The chat labels the responding model. Remove both AURA_SPACE variables to disable this connection.
 
 ## Optional Modal deployment
 
@@ -40,7 +40,7 @@ Create a [Modal proxy token](https://modal.com/docs/guide/webhook-proxy-auth) in
 
 Keep GROQ_API_KEY configured for moderation, image requests, search verification and existing models. Use a proxy token, separate from your CLI credentials. Never put secrets in public files or browser settings. The supplied Next.js route and VLLM_API_KEY are unnecessary here.
 
-Deploy this checkout to the existing Vercel project with Fluid compute enabled. The chat function allows 300 seconds, including a 240-second upstream budget. The first request after idle can take longer than a warm request. If it times out, retry after the model loads.
+Deploy this checkout to the existing Vercel project with Fluid compute enabled. The chat function allows up to 45 seconds for Aura before trying a backup. Ordinary text turns stream through /stream_reply. Tool calls and searches use /reply and stay buffered until processing finishes. If it times out, retry after the model loads.
 
 ## Verify
 

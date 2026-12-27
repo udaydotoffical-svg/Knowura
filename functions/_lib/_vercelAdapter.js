@@ -19,7 +19,25 @@ function toVercelHandler(netlifyHandler) {
                 : (typeof req.body === "string" ? req.body : JSON.stringify(req.body))
         };
 
-        const result = await netlifyHandler(event, {});
+        let started = false;
+        const context = {};
+        if (req.headers?.accept === 'application/x-ndjson' && typeof res.write === 'function') {
+            context.emit = delta => {
+                if (res.destroyed) return;
+                if (!started) {
+                    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+                    res.setHeader('Cache-Control', 'no-store, no-transform');
+                    res.setHeader('X-Content-Type-Options', 'nosniff');
+                    started = true;
+                }
+                res.write(JSON.stringify({ delta }) + '\n');
+            };
+        }
+        const result = await netlifyHandler(event, context);
+        if (started) {
+            if (!res.destroyed) res.end(JSON.stringify({ status: result.statusCode, result: JSON.parse(result.body) }) + '\n');
+            return;
+        }
 
         if (result.headers) {
             for (const [key, value] of Object.entries(result.headers)) {

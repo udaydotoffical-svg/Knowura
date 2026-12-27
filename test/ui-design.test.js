@@ -75,7 +75,8 @@ test('prompt Beam keeps its mode colors and still respects reduced motion', () =
 
 test('learning additions use sanitized sources, typed feature payloads, and Weak Spots persistence', () => {
     assert.match(html, /function sourcePanelHTML\(sources, searchInfo = \{\}\)/);
-    assert.match(html, /sourcePanelHTML\(data\.sources, searchInfo\)/);
+    const turn = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'ui', 'chat-turn.js'), 'utf8');
+    assert.match(turn, /sourcePanelHTML\(data\.sources, searchInfo\)/);
     assert.ok(html.includes("if (!['http:', 'https:'].includes(url.protocol)"));
     assert.ok(html.includes('rel="noopener noreferrer"'));
     assert.ok(html.includes("requestLearningFeature({ type: 'teachback', phase: 'prompt' }"));

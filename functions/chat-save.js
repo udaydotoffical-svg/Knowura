@@ -50,6 +50,7 @@ function cleanChat(c) {
         const text = isPlainObject(m) ? cleanStr(m.text, MAX_TEXT) : null;
         if (text === null || (m.type !== 'user' && m.type !== 'ai')) continue;
         const message = { text, type: m.type };
+        if (m.type === "user" && m.pending === true) message.pending = true;
         const sources = cleanSources(m.sources);
         if (sources.length) message.sources = sources;
         const visual = sanitizeVisualPayload(m.visual);

@@ -3,28 +3,25 @@
 An education-focused AI chat assistant built as a static site + Netlify
 Functions backend. Sign in with Google (or continue as a guest), chat with
 an LLM that remembers facts about you across sessions, and — if you're the
-owner — unlock an uncensored "owner mode" with a hardware security key.
+owner — unlock the owner controls with a hardware security key.
 
 > **Repo map:** see [`docs/STRUCTURE.md`](docs/STRUCTURE.md) for what lives where.
 
 ## Features
 
-- **Chat** powered by Groq (`openai/gpt-oss-20b`), with Markdown rendering
+- **Chat** powered by [Knowura Aura 1](docs/aura.md) with automatic Groq backup, with Markdown rendering
   for responses (headings, lists, code blocks, tables, etc.)
 - **Live web search** — the backend detects search-worthy questions
   ("latest", "current", "who is", …) and augments answers with results from
   the Tavily API
-- **Persistent memory** — facts about the user and a rolling conversation
-  summary are extracted automatically and stored in `localStorage`, then fed
-  back into every request. Opt-in, on by default — toggle it off from the
-  menu and it stops reading/writing memory (existing memory isn't deleted;
-  use Clear Memory for that)
+- **Persistent memory** stores explicit requests such as “Remember that I prefer short answers.”
+  Disable memory to stop reading and writing facts, or choose Forget Remembered Facts to clear them.
 - **Google Sign-In** for identity, with a guest mode that skips auth entirely.
   A "Stay signed in on this device" checkbox (checked by default) on the
   startup screen remembers your display name in `localStorage` and skips the
   startup screen on your next visit — there's no server-side session, so
   logging out (Settings → Log Out) just clears that local record
-- **Owner mode** — unlocks an unrestricted system prompt for the site owner
+- **Owner mode** — unlocks owner controls and higher usage allowances for the site owner
   only, via a FIDO2/WebAuthn hardware security key **or** a password (for
   when a key isn't handy). Either path returns a short-lived, server-signed
   token (`OWNER_TOKEN_SECRET`) that `ask-ai.js` actually verifies — the

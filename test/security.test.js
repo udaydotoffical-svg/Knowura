@@ -549,13 +549,13 @@ test('safety check: Llama Guard blocks unsafe pictures and text, self-harm gets 
         global.fetch = async (url, o) => { calls.push(JSON.parse(o.body)); return reply('{"unsafe":false,"categories":[]}'); };
         await safety.moderate({ messages: txtMsg, guards: ['openai/gpt-oss-safeguard-20b'] });
         assert.equal(calls[0].messages[0].role, 'system');
-        // failing safe: text goes through if the guard is down, a picture that can't be checked is refused
+        // Both modalities fail closed during an outage.
         global.fetch = async () => { throw new Error('network down'); };
-        assert.equal((await safety.moderate({ messages: txtMsg, guards: ['meta-llama/llama-guard-4-12b'] })).blocked, false);
+        assert.equal((await safety.moderate({ messages: txtMsg, guards: ['meta-llama/llama-guard-4-12b'] })).blocked, true);
         r = await safety.moderate({ messages: picMsg, guards: ['meta-llama/llama-guard-4-12b'], visionChat: 'qwen/qwen3.6-27b' });
         assert.equal(r.blocked, true); assert.equal(r.unchecked, true);
         assert.equal((await safety.moderate({ messages: picMsg, guards: [] })).unchecked, true);
-        assert.equal((await safety.moderate({ messages: txtMsg, guards: [] })).blocked, false);
+        assert.equal((await safety.moderate({ messages: txtMsg, guards: [] })).blocked, true);
     } finally { global.fetch = realFetch; }
 });
 

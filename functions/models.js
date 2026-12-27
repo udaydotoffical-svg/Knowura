@@ -1,3 +1,4 @@
+const { cooldown } = require('./_lib/_aura');
 // Serve the configured Aura model alongside the live Groq chat catalog.
 const { getChatModels, DEFAULT_MODEL } = require('./_lib/_models');
 const { json, guard, readJson, rateLimit, tooMany } = require('./_lib/_util');
@@ -12,7 +13,7 @@ exports.handler = async (event) => {
         if (wait) return tooMany(wait);
         const models = await getChatModels();
         // Revalidate after a deployment so an old menu cannot hide a newly enabled provider.
-        return json(200, { models, defaultModel: DEFAULT_MODEL }, { "Cache-Control": "no-cache" });
+        return json(200, { models, defaultModel: DEFAULT_MODEL, retryAfterMs: cooldown() }, { "Cache-Control": "no-cache" });
     } catch (error) {
         return json(500, { error: "Couldn't load models." });
     }

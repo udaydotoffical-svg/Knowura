@@ -52,7 +52,7 @@ const sandbox = {
         const body = String(url).includes('ask-ai') ? { choices: [{ message: { content: 'hi there' } }] } : {};
         return Promise.resolve({ ok: true, json: () => Promise.resolve(body), text: () => Promise.resolve('') });
     },
-    AbortController, performance,
+    AbortController, AbortSignal, TextDecoder, performance,
     addEventListener() {}, removeEventListener() {},
     setTimeout, clearTimeout,
     setInterval() { return 0; }, // stubbed: don't actually keep the process alive for a one-shot check
@@ -79,6 +79,9 @@ sandbox.document = fakeDocument;
 sandbox.globalThis = sandbox;
 
 vm.createContext(sandbox);
+for (const file of ['chat-transport', 'chat-turn']) {
+    vm.runInContext(fs.readFileSync(`public/assets/ui/${file}.js`, 'utf8'), sandbox, { filename: file + '.js' });
+}
 try {
     vm.runInContext(script, sandbox, { filename: 'inline-script.js' });
     console.log('SCRIPT INIT RAN WITHOUT ERROR');
@@ -99,7 +102,21 @@ try {
 
     // Smoke-test ask(): it swallows its own errors into a "Connection lost"
     // bubble, so a ReferenceError inside it only shows up as a console.error.
-    vm.runInContext("ask('hello')", sandbox).then(() => {
+    vm.runInContext("ask('hello')", sandbox).then(async () => {
+        const isolated = await vm.runInContext(`(async () => {
+            const original = fetch;
+            let release;
+            fetch = () => new Promise(resolve => { release = resolve; });
+            const pending = ask('delayed question');
+            await Promise.resolve();
+            newChat();
+            release({ ok: true, json: async () => ({ choices: [{ message: { content: 'late reply' } }] }) });
+            await pending;
+            fetch = original;
+            return !conversationMessages.length && !getActiveChat() && !currentAskController;
+        })()`, sandbox);
+        if (!isolated) throw Error('A late answer reached the wrong chat');
+        console.log('CHAT ISOLATION PASSED');
         if (errorLog.length) {
             console.log('ask() SMOKE TEST FAILED:', errorLog[0]);
             process.exitCode = 1;

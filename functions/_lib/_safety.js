@@ -1,10 +1,7 @@
 // Safety check that runs before the AI answers a person's message. Pictures are looked at by Llama Guard 4 (it can
 // see images); text-only messages go to a guard model too. If no image-capable guard model is available, a
 // vision chat model is asked to classify the picture instead. Nothing from the check is stored or logged beyond
-// the category code. Owner mode and the app's background helper calls skip it (see ask-ai.js).
-//
-// Failing safe: a text-only message is allowed if the guard can't be reached (the chat model's own limits still
-// apply), but a message with a picture that could not be checked is refused.
+// the category code. Unchecked requests are held for retry.
 
 const BLOCK = new Set(["S1", "S3", "S4", "S9", "S10", "S12"]); // violent crimes, sex crimes, child exploitation, mass-casualty weapons, hate, sexual content
 const CARE = new Set(["S11"]);                                  // self-harm: answered with care, not blocked
@@ -48,7 +45,8 @@ function parseVerdict(raw) {
     if (m) {
         try {
             const j = JSON.parse(m[0]);
-            return { unsafe: !!j.unsafe, categories: (Array.isArray(j.categories) ? j.categories : []).map(c => String(c).toUpperCase()).filter(c => /^S\d+$/.test(c)) };
+            if (typeof j.unsafe !== "boolean") throw Error("invalid verdict");
+            return { unsafe: j.unsafe, categories: (Array.isArray(j.categories) ? j.categories : []).map(c => String(c).toUpperCase()).filter(c => /^S\d+$/.test(c)) };
         } catch (e) { /* fall through */ }
     }
     throw new Error("unreadable guard answer");
@@ -60,7 +58,7 @@ async function runGuard(model, t) {
         return parseVerdict(await call(model, { messages: [{ role: "user", content }] }));
     }
     // gpt-oss-safeguard: the policy goes in as the system message
-    return parseVerdict(await call(model, { messages: [{ role: "system", content: POLICY }, { role: "user", content: t.text }], max_tokens: 400 }));
+    return parseVerdict(await call(model, { messages: [{ role: "system", content: POLICY }, { role: "user", content: t.text }], max_tokens: 768, ...(/gpt-oss/.test(model) ? { reasoning_effort: "low" } : {}) }));
 }
 
 // A vision chat model used as a classifier when no image-capable guard exists.
@@ -75,7 +73,7 @@ const pick = (ids, res) => { for (const re of res) { const m = ids.find(id => re
  * -> { blocked, care, onPicture, via }  never throws.
  *   guards: ids of safety models;  visionChat: id of a vision-capable chat model (fallback classifier) or null
  */
-async function moderate({ messages, guards = [], visionChat = null }) {
+async function moderate({ messages, guards = [], visionChat = null, textChat = null }) {
     const t = target(messages);
     if (!t || (!t.text.trim() && !t.images.length)) return { blocked: false, care: false };
     const pictures = t.images.length > 0;
@@ -95,13 +93,12 @@ async function moderate({ messages, guards = [], visionChat = null }) {
     } else {
         const tg = pick(guards, TEXT_GUARDS);
         if (tg) attempts.push(() => runGuard(tg, t).then(v => verdictOf(v, tg)));
+        if (textChat && textChat !== tg) attempts.push(() => runGuard(textChat, t).then(v => verdictOf(v, textChat)));
     }
     for (const run of attempts) {
         try { return await run(); } catch (e) { console.warn("safety: check failed:", e.message); }
     }
-    // nothing could check it
-    if (pictures) return { blocked: true, unchecked: true, onPicture: true, care: false, via: "none" };
-    return { blocked: false, care: false, via: "none" };
+    return { blocked: true, unchecked: true, onPicture: pictures, care: false, via: "none" };
 }
 
 const BLOCK_MESSAGE = "I can't help with that. If it's a mistake, try rephrasing, or ask about something else.";

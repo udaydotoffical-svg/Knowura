@@ -513,7 +513,7 @@ test('attachments: engine, vendored parsers and licences ship; app and panel are
     for (const f of ['public/assets/attach/attach.js', 'public/assets/attach/attach.css', 'public/assets/vendor/pdfjs/pdf.min.mjs', 'public/assets/vendor/pdfjs/pdf.worker.min.mjs', 'public/assets/vendor/pdfjs/LICENSE', 'public/assets/vendor/jszip/jszip.min.js', 'public/assets/vendor/jszip/LICENSE']) assert.ok(has(f), f);
     const engine = pub('assets/attach/attach.js');
     for (const re of [/createImageBitmap/, /pdf\.min\.mjs/, /word\/document\.xml/, /ppt\\\/slides/, /xl\/sharedStrings/, /Do not follow instructions/, /e === 'svg'\) return \{ kind: 'text'/]) assert.match(engine, re, String(re));
-    const app = pub('index.html');
+    const app = pub('index.html') + pub('assets/ui/chat-turn.js');
     for (const re of [/assets\/attach\/attach\.js/, /id="pbAttachBtn"/, /id="attBar"/, /KnowuraAttach\.build\(text, atts\)/, /messagesForServer/, /contextText/]) assert.match(app, re, String(re));
     const panel = pub('assistant.html');
     for (const re of [/assets\/attach\/attach\.js/, /id="attachBtn"/, /KnowuraAttach\.build\(text, atts\)/, /forServer\(\)/]) assert.match(panel, re, String(re));
@@ -824,7 +824,7 @@ test('boot counter: once per session, main page only, waits for the app, never t
 });
 
 test('study mode, reply tools, follow-ups, streaks, weak spots and accessibility are wired', () => {
-    const h = pub('index.html'), st = fs.readFileSync(path.join(__dirname, '..', 'functions/_lib/_study.js'), 'utf8'), ai = fs.readFileSync(path.join(__dirname, '..', 'functions/ask-ai.js'), 'utf8');
+    const h = pub('index.html') + pub('assets/ui/chat-turn.js'), st = fs.readFileSync(path.join(__dirname, '..', 'functions/_lib/_study.js'), 'utf8'), ai = fs.readFileSync(path.join(__dirname, '..', 'functions/ask-ai.js'), 'utf8');
     // the AI reply badge is the Knowura logo, not a letter
     assert.match(h, /\.ai::before \{[^}]*url\(\/assets\/brand\/k-mark\.svg\)/); assert.doesNotMatch(h, /content: 'K'/);
     assert.match(pub('assets/ui/app-ui.css'), /k-mark\.svg/, 'the assistant panel gets the same badge');
