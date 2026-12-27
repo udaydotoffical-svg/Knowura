@@ -11,7 +11,8 @@ exports.handler = async (event) => {
         const wait = rateLimit(event, "models", 60, 60 * 1000);
         if (wait) return tooMany(wait);
         const models = await getChatModels();
-        return json(200, { models, defaultModel: DEFAULT_MODEL }, { "Cache-Control": "public, max-age=300" });
+        // Revalidate after a deployment so an old menu cannot hide a newly enabled provider.
+        return json(200, { models, defaultModel: DEFAULT_MODEL }, { "Cache-Control": "no-cache" });
     } catch (error) {
         return json(500, { error: "Couldn't load models." });
     }
