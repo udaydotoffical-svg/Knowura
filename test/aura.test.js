@@ -23,13 +23,13 @@ test('Vercel sends Aura and Groq requests to separate authenticated endpoints', 
             return { ok: true, json: async () => ({ choices: [{ message: { content: 'Hello' } }] }) };
         }
     }));
-    async function ask(model) {
+    async function ask(model, kind) {
         const res = {
             setHeader() {}, status(code) { this.code = code; return this; },
             send(body) { this.body = JSON.parse(body); }
         };
         await handler({ method: 'POST', headers: { host: 'knowura.test' }, body: {
-            ownerToken, model, messages: [{ role: 'user', content: 'Hello' }]
+            ownerToken, model, kind, messages: [{ role: 'user', content: 'Hello' }]
         } }, res);
         return res;
     }
@@ -48,10 +48,12 @@ test('Vercel sends Aura and Groq requests to separate authenticated endpoints', 
     assert.equal(calls[1].headers.Authorization, 'Bearer test-groq');
     assert.equal(calls[1].headers['Modal-Secret'], undefined);
     assert.equal(_test.chooseVerificationModel([{id:AURA}], groq), null);
+    assert.equal((await ask(undefined, 'aux')).body.model, groq);
+    assert.equal(calls[2].headers['Modal-Secret'], undefined);
     process.env.MODAL_VLLM_URL = 'https://test.modal.run.example.com';
     assert.equal(modalConfig(), null);
     assert.equal((await ask(AURA)).code, 503);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
 });
 
 test('Aura replaces the old automatic default and the menu remembers a Groq selection', async () => {

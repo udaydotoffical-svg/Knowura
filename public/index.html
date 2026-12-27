@@ -4502,7 +4502,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         const voiceAttempt = opts.fromVoice ? callAttempt : null;
         const input = document.getElementById('userInput');
         const text = (providedText !== undefined ? providedText : input.value).trim();
-        const atts = (providedText === undefined && attachCtl) ? attachCtl.ready() : [];
+        const atts = opts.retry?.atts || ((providedText === undefined && attachCtl) ? attachCtl.ready() : []);
         if (!text && !atts.length) return;
         if (providedText === undefined && attachCtl?.busy()) { window.KnowuraAttach?.toast('Still reading your files, one moment...'); return; }
 
@@ -4523,7 +4523,8 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         finishTyping();
         if (performance.now() - lastSendHaptic > 400) haptic('send'); // Enter key / suggestion chips (the send button already buzzed on touch)
         clearReplyTools();
-        addBubble((atts.length ? KnowuraAttach.bubbleHTML(atts) : '') + userBubbleHTML(text), 'user', true);
+        if (opts.retry) opts.retry.bubble.remove();
+        else addBubble((atts.length ? KnowuraAttach.bubbleHTML(atts) : '') + userBubbleHTML(text), 'user', true);
         if (providedText === undefined) { input.value = ''; attachCtl?.take(); updateSendBtnUI(); }
         // Captured now (not later) so a background chat-title generation always
         // targets the chat this message actually landed in, even if the user
@@ -4531,7 +4532,8 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
         const chatIdForTitle = chatStore.activeChatId;
 
         // Add to rolling conversation window (last 10 for groq context)
-        conversationMessages.push({ role: "user", content: atts.length ? KnowuraAttach.build(text, atts).content : text });
+        if (!opts.retry) conversationMessages.push({ role: "user", content: atts.length ? KnowuraAttach.build(text, atts).content : text });
+        const pendingTurn = conversationMessages.at(-1);
         if (conversationMessages.length > 10) conversationMessages.shift();
 
         const willSearch = looksSearchWorthy(text);
@@ -4588,6 +4590,7 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
                 const errBody = await res.json().catch(() => null);
                 const err = new Error(errBody?.error || `Server error (${res.status})`);
                 err.userFacing = true;
+                err.retryable = res.status >= 500 || res.status === 429;
                 if (errBody?.limitReached) { err.limit = errBody; }
                 if (errBody?.blocked) { err.blocked = true; err.unchecked = !!errBody.unchecked; }
                 throw err;
@@ -4653,6 +4656,11 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
             if (searchStageTimer) clearTimeout(searchStageTimer);
             if (e.name === 'AbortError') { thinking.remove(); return; }
             if (e.limit) {
+                if (opts.retry) {
+                    thinking.remove();
+                    showLimit(e.limit);
+                    return;
+                }
                 // Not answered: take the message back out of the chat (and into the box) so nothing is lost, and show the pop-up.
                 thinking.remove();
                 [...document.querySelectorAll('#chat-box .msg.user')].pop()?.remove();
@@ -4676,6 +4684,20 @@ Return ONLY a JSON array of short fact strings like ["User studies biology", "Us
             console.error(e);
             const reason = e.userFacing ? escapeHtml(e.message) : 'Couldn\'t reach Knowura. Check your connection and try again.';
             thinking.innerHTML = `<span class="typing" style="color:var(--owner);"><svg class="icon"><use href="#icon-alert"/></svg> ${reason}</span>`;
+            if (e.retryable && !e.blocked && !opts.fromVoice) {
+                const actions = document.createElement('div');
+                actions.className = 'reply-enhancements';
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.textContent = 'Retry with selected model';
+                retry.onclick = () => {
+                    if (currentAskController || chatStore.activeChatId !== chatIdForTitle ||
+                        conversationMessages.at(-1) !== pendingTurn) return;
+                    ask(text, { retry: { atts, bubble: thinking } });
+                };
+                actions.append(retry);
+                thinking.after(actions);
+            }
             if (opts.fromVoice) {
                 if (typeof callActive !== 'undefined' && callActive) {
                     setLiveStatus('Something went wrong');

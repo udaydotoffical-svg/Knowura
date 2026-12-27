@@ -420,6 +420,12 @@ exports.handler = async (event, context) => {
         let chosen = available.find(m => m.id === model)?.id;
         if (!chosen && model === "qwen") chosen = available.find(m => /qwen/i.test(m.id))?.id;
         chosen = chosen || (available.some(m => m.id === DEFAULT_MODEL) ? DEFAULT_MODEL : available[0].id);
+        // Titles, facts and summaries must not compete with chat for ZeroGPU.
+        if (isAux && chosen === AURA) {
+            chosen = available.find(m => m.id === "openai/gpt-oss-20b")?.id
+                || available.find(m => m.id !== AURA)?.id;
+            if (!chosen) return json(503, { error: "Background helpers are unavailable." });
+        }
 
         // Pictures need a model that can see: keep the chosen one if it can, else use the best one available.
         if (hasImages) {
