@@ -1,4 +1,4 @@
-// Returns the live list of chat models Groq currently offers, for the model picker.
+// Serve the configured Aura model alongside the live Groq chat catalog.
 const { getChatModels, DEFAULT_MODEL } = require('./_lib/_models');
 const { json, guard, readJson, rateLimit, tooMany } = require('./_lib/_util');
 

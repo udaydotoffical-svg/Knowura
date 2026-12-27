@@ -190,6 +190,7 @@
     }
   ],
   "functions": {
+    "api/ask-ai.js": { "maxDuration": 300 },
     "api/*.js": {
       "maxDuration": 30
     }

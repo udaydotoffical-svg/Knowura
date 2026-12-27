@@ -4,6 +4,7 @@ const fetch = (...args) => fetchImpl(...args);
 const { isIP } = require('node:net');
 const { getDomain } = require('tldts');
 const { getChatModels, getGuardModels, DEFAULT_MODEL } = require('./_lib/_models');
+const { AURA, auraConfig, callSpace } = require('./_lib/_aura');
 let getChatModelsImpl = getChatModels;
 const safety = require('./_lib/_safety');
 const { json, guard, readJson } = require('./_lib/_util');
@@ -187,7 +188,7 @@ function isSearchVerificationPositive(result, evidence) {
         result?.allMaterialClaimsSupported === true && result?.sourcesDoNotConflict === true;
 }
 function chooseVerificationModel(available, primaryModel) {
-    const candidates = (Array.isArray(available) ? available : []).filter(m => typeof m?.id === 'string' && m.id !== primaryModel);
+    const candidates = (Array.isArray(available) ? available : []).filter(m => typeof m?.id === 'string' && m.id !== AURA && m.id !== primaryModel);
     const primaryProvider = String(primaryModel || '').split('/')[0];
     return (candidates.find(m => m.id.split('/')[0] !== primaryProvider) || candidates[0])?.id || null;
 }
@@ -412,9 +413,9 @@ exports.handler = async (event, context) => {
         const { offerPc, pcOffNote } = pcDecision({ pc: body.pc, isAux: isAux || !!feature || !!searchMeta, searchBlock, hasImages, messages, textOf, isOwner });
         const systemPrompt = (isOwner ? ownerSystemPrompt : baseSystemPrompt) + (searchMeta?.attempted ? SEARCH_GROUNDING_PROMPT : "") + (offerStudy ? STUDY_PROMPT : "") + featurePrompt + (offerPc ? (isOwner ? PC_PROMPT_OWNER : PC_PROMPT) : "") + (pcOffNote ? PC_OFF_PROMPT : "") + (!isAux && body.studyMode === true ? STUDY_MODE_PROMPT : "") + (isUltra ? ultraPrompt : "") + (mod && mod.care ? safety.CARE_NOTE : "");
 
-        // The picker sends a real Groq model id (from the live /models list). Only
-        // ids Groq currently offers for chat are accepted; anything else — including
-        // the old "oss"/"qwen" values a stale client may still send — falls back.
+        // Never route a stale Aura selection to Groq after a configuration change.
+        const provider = auraConfig();
+        if (model === AURA && !provider) return json(503, { error: "Knowura Aura 1 is unavailable." });
         const available = await getChatModelsImpl();
         let chosen = available.find(m => m.id === model)?.id;
         if (!chosen && model === "qwen") chosen = available.find(m => /qwen/i.test(m.id))?.id;
@@ -435,6 +436,7 @@ exports.handler = async (event, context) => {
         if (isUltra && chosen === "openai/gpt-oss-20b" && available.some(m => m.id === "openai/gpt-oss-120b")) {
             chosen = "openai/gpt-oss-120b";
         }
+        const aura = chosen === AURA;
         const verificationModel = searchMeta?.status === 'ok' ? chooseVerificationModel(available, chosen) : null;
 
         const payload = {
@@ -460,16 +462,22 @@ exports.handler = async (event, context) => {
             // building a quiz is formatting, not hard thinking: keep gpt-oss quick so it finishes in time
             if (isGptOss && !isUltra && !payload.reasoning_effort) payload.reasoning_effort = "low";
         }
+        if (aura) {
+            payload.temperature = 0.4;
+            payload.max_tokens = 1024;
+            payload.messages = payload.messages.map(m => ({ ...m, content: textOf(m.content) }));
+            payload.messages[0].content += "\nYou are Knowura Aura 1. Explain ideas step by step with concrete examples. Protect student privacy.";
+        }
         if (isAux) payload.max_tokens = 400; // helper calls only ever need a sentence or a title
 
         // One quick retry on a rate limit / upstream 5xx / dropped connection — these are
         // usually momentary and otherwise surface to the user as a failed message.
-        // Everything has to finish inside the function's 30 s limit, so the retries share one time budget
-        // (a slow quiz used to time out twice in a row and surface as a bare 500/504).
-        const callGroq = (requestPayload, deadline) => fetch("https://api.groq.com/openai/v1/chat/completions", {
+        // Aura may need to start a GPU container before answering.
+        const callProvider = (requestPayload, deadline) => fetch(aura ? provider.endpoint : "https://api.groq.com/openai/v1/chat/completions", {
+            redirect: "error",
             method: "POST",
             headers: {
-                "Authorization": `Bearer ${process.env.GROQ_API_KEY}`,
+                ...(aura ? provider.headers : { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }),
                 "Content-Type": "application/json"
             },
             body: JSON.stringify(requestPayload),
@@ -477,17 +485,22 @@ exports.handler = async (event, context) => {
         });
         const callWithRetry = async (requestPayload, deadline) => {
             if (deadline <= Date.now()) return null;
+            // A second queue submission can spend the same GPU quota twice.
+            if (aura && provider.space) {
+                try { return await callSpace(fetch, provider, requestPayload, deadline); }
+                catch { return null; }
+            }
             let r;
-            try { r = await callGroq(requestPayload, deadline); } catch (e) { r = null; }
+            try { r = await callProvider(requestPayload, deadline); } catch (e) { r = null; }
             if ((!r || r.status === 429 || r.status >= 500) && deadline - Date.now() > 2500) {
                 await new Promise(res => setTimeout(res, Math.min(1200, Math.max(0, deadline - Date.now() - 1000))));
                 if (deadline - Date.now() > 1000) {
-                    try { r = await callGroq(requestPayload, deadline); } catch (e) { r = null; }
+                    try { r = await callProvider(requestPayload, deadline); } catch (e) { r = null; }
                 }
             }
             return r;
         };
-        const requestStartedAt = Date.now(), REQUEST_BUDGET_MS = 27000, VERIFY_RESERVE_MS = 4000;
+        const requestStartedAt = Date.now(), REQUEST_BUDGET_MS = aura ? 240000 : 27000, VERIFY_RESERVE_MS = 4000;
         const checkedSourceCount = distinctSourceDomains(searchEvidence).length;
         const canAttemptVerification = searchMeta?.status === 'ok' && checkedSourceCount >= 2 && !!verificationModel;
         const answerDeadline = requestStartedAt + (canAttemptVerification ? REQUEST_BUDGET_MS - VERIFY_RESERVE_MS : REQUEST_BUDGET_MS);
@@ -495,20 +508,22 @@ exports.handler = async (event, context) => {
         // Some models reject or garble tool calls (400, "tool_use_failed"). Fall back to a plain text answer
         // rather than failing the whole message.
         if (response && !response.ok && response.status === 400 && payload.tools) {
-            const why = await response.clone().text().catch(() => "");
-            console.warn(`Groq rejected the study tool call (400): ${why.slice(0, 300)}`);
+            console.warn("Provider rejected tool call (400)");
             delete payload.tools; delete payload.tool_choice;
             response = await callWithRetry(payload, answerDeadline);
         }
         if (!response) {
-            console.warn("Groq did not answer in time");
+            console.warn("Provider did not answer in time");
+            if (aura) return json(504, { error: "Aura didn't respond. Try again or choose a Groq model from the model menu." });
             return json(504, { error: "The AI took too long to answer. Please try again (a shorter quiz can help)." });
         }
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
             // Don't dress an upstream failure up as a success — the client checks res.ok.
             // The client message is generic on purpose; the real reason goes to the server log only.
-            console.warn(`Groq returned ${response.status}: ${JSON.stringify(data?.error || {}).slice(0, 300)}`);
+            console.warn("Chat provider returned", response.status);
+            if (aura && response.status === 400) return json(400, { error: "Aura could not process this request. Try a shorter message or a new chat." });
+            if (aura) return json(response.status === 429 ? 429 : 503, { error: "Aura is unavailable right now. Choose a Groq model from the model menu or try again later." });
             return response.status === 429
                 ? json(429, { error: "The AI is busy right now — please try again in a moment." })
                 : json(502, { error: "The AI service had a problem. Please try again." });
@@ -518,6 +533,9 @@ exports.handler = async (event, context) => {
         // plus a short text reply (the tool call itself never reaches the UI).
         let study = null, teachback = null, visual = null, pcTask = null;
         let msg = data?.choices?.[0]?.message;
+        if (aura && !msg?.content?.trim() && !msg?.tool_calls?.length) {
+            return json(502, { error: "Aura returned no answer. Please try again." });
+        }
         const calls = (msg?.tool_calls || []).map(c => c?.function).filter(Boolean);
         if (calls.length) {
             const pcr = pcFromCalls(msg, offerPc);

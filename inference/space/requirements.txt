@@ -1,0 +1,4 @@
+transformers==5.8.1
+peft==0.22.0
+accelerate
+safetensors

@@ -2980,7 +2980,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
 
     // ─── SETTINGS ─────────────────────────────────────────────────────────────
 
-    const DEFAULT_SETTINGS = { voiceMode: 'seamless', wakeWord: 'voice', memoryEnabled: true, glassOpacity: 40, captionsEnabled: true, sidebarCollapsed: false, modelChoice: 'openai/gpt-oss-20b', assistantModel: '', haptics: 'on', resumeChat: 'new', effortLevel: 'medium', perfMode: 'auto', studyMode: false, textScale: '100', contrast: 'normal' };
+    const DEFAULT_SETTINGS = { voiceMode: 'seamless', wakeWord: 'voice', memoryEnabled: true, glassOpacity: 40, captionsEnabled: true, sidebarCollapsed: false, modelChoice: '', assistantModel: '', haptics: 'on', resumeChat: 'new', effortLevel: 'medium', perfMode: 'auto', studyMode: false, textScale: '100', contrast: 'normal' };
 
     function loadSettings() {
         try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('knowura_settings') || '{}') }; }
@@ -3278,12 +3278,12 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
         updateMenuSummaries();
     }
 
-    // ─── MODEL SELECTOR (Groq OSS 20B/120B vs Qwen3.6 27B — fused with Ultra Think) ──
+    // ─── MODEL SELECTOR (Aura and Groq) ──
 
-    const DEFAULT_MODEL_ID = 'openai/gpt-oss-20b';
+    let DEFAULT_MODEL_ID = 'openai/gpt-oss-20b';
     let availableModels = [];
 
-    function modelLabel(id) { return (id || '').split('/').pop(); }
+    function modelLabel(id) { return id === 'knowura-aura-1' ? 'Knowura Aura 1' : (id || '').split('/').pop(); }
 
     // Old builds stored 'oss' / 'qwen' here instead of a real model id.
     function normalizeModelChoice(value) {
@@ -3298,10 +3298,16 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
             const res = await fetch('/.netlify/functions/models');
             if (!res.ok) throw new Error('models ' + res.status);
             const data = await res.json();
-            if (Array.isArray(data.models) && data.models.length) { availableModels = data.models; live = true; }
+            if (Array.isArray(data.models) && data.models.length) {
+                availableModels = data.models;
+                live = true;
+                if (availableModels.some(m => m.id === data.defaultModel)) DEFAULT_MODEL_ID = data.defaultModel;
+            }
         } catch (e) { console.warn('Could not load the live model list:', e); }
 
-        let choice = normalizeModelChoice(settings.modelChoice);
+        // Older builds automatically saved GPT-OSS 20B even without a menu click.
+        const oldDefault = !settings.modelPicked && settings.modelChoice === 'openai/gpt-oss-20b';
+        let choice = oldDefault ? DEFAULT_MODEL_ID : normalizeModelChoice(settings.modelChoice);
         if (live) {
             if (!availableModels.some(m => m.id === choice)) {
                 choice = availableModels.some(m => m.id === DEFAULT_MODEL_ID) ? DEFAULT_MODEL_ID : availableModels[0].id;
@@ -3329,6 +3335,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
 
     function setModelChoice(value) {
         settings.modelChoice = value;
+        settings.modelPicked = true;
         saveSettings();
         syncModelSelectors();
     }

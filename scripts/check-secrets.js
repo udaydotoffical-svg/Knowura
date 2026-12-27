@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 
 const PATTERNS = [
+    ['Hugging Face token', /\bhf_[A-Za-z0-9]{20,}\b/],
     ['Groq key', /\bgsk_[A-Za-z0-9]{20,}\b/],
     ['Tavily key', /\btvly-[A-Za-z0-9_-]{10,}\b/],
     ['OpenAI/Anthropic-style key', /\bsk-[A-Za-z0-9_-]{20,}\b/],
