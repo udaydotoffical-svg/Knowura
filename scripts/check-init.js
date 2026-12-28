@@ -90,14 +90,14 @@ try {
     vm.runInContext("setPerfMode('lite'); setPerfMode('balanced'); setPerfMode('full'); setPerfMode('auto'); bumpFpsSampler();", sandbox);
     console.log('PERF MODE SWITCH PASSED');
 
-    // First-visit intro: the API must exist and replay()/reset() must not throw
-    // (init already ran the IIFE once above, against a fake unseen visitor).
+    // Desktop intro: the API must exist and both entry points must be safe
+    // when desktop media queries are unavailable in the smoke harness.
     const introOk = vm.runInContext(
-        "typeof window.knowuraIntro === 'object' && typeof window.knowuraIntro.replay === 'function' && typeof window.knowuraIntro.maybeStart === 'function' && typeof window.knowuraIntro.reset === 'function'",
+        "typeof window.knowuraIntro === 'object' && typeof window.knowuraIntro.replay === 'function' && typeof window.knowuraIntro.afterSignIn === 'function'",
         sandbox
     );
-    vm.runInContext("window.knowuraIntro.replay(); window.knowuraIntro.reset();", sandbox);
-    console.log(introOk ? 'INTRO API PASSED' : 'INTRO API FAILED: knowuraIntro missing replay/maybeStart/reset');
+    vm.runInContext("window.knowuraIntro.replay(); window.knowuraIntro.afterSignIn();", sandbox);
+    console.log(introOk ? 'INTRO API PASSED' : 'INTRO API FAILED: knowuraIntro missing replay/afterSignIn');
     if (!introOk) process.exitCode = 1;
 
     // Smoke-test ask(): it swallows its own errors into a "Connection lost"

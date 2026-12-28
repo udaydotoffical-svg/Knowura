@@ -2153,6 +2153,9 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
             padding: 16px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
         }
         #kw-intro .btn-ui { min-height: 44px; }
+        @media (max-width: 680px), (hover: none), (pointer: coarse) {
+            #kw-intro-replay { display: none; }
+        }
         /* Design-system floor: editable text controls never drop below 16px. */
         input[type="text"], input[type="password"], input[type="search"],
         input[type="email"], input[type="url"], input[type="number"], input[type="tel"],
@@ -2810,7 +2813,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
             </div>
 
             <div class="settings-section">
-                <button class="menu-item" onclick="window.knowuraIntro?.replay(); toggleHamburgerMenu();" title="Watch the welcome video again"><svg class="icon"><use href="#icon-play"/></svg> Replay Intro</button>
+                <button id="kw-intro-replay" class="menu-item" onclick="toggleHamburgerMenu(); window.knowuraIntro?.replay();" title="Watch the Aura 1 trailer again"><svg class="icon"><use href="#icon-play"/></svg> Replay Intro</button>
             </div>
 
             </div>
@@ -5883,7 +5886,7 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
                 landOnChat();
                 if (settings.sidebarCollapsed) document.getElementById('sidebar')?.classList.add('collapsed');
             }
-            window.knowuraIntro?.maybeStart(); // first-ever login only; no-op once seen
+            if (isCloudUser()) window.knowuraIntro?.afterSignIn();
         }, 800);
     }
 
@@ -7554,40 +7557,37 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
 
     window.kwBootDone?.(); // app is wired up — drop the instant loader
 
-    // ─── FIRST-VISIT INTRO (plays once per browser, muted, skippable) ─────────
-    // Self-contained IIFE — doesn't touch any state above, safe at any point in
-    // the script. Builds its own DOM only when it's actually going to show, so
-    // returning visitors never pay for the video markup or a network request.
+    // Desktop welcome trailer. Only fresh sign-ins trigger autoplay.
     (function () {
-        const CFG = {
-            wide: '/assets/video/knowura-intro-web-wide.mp4',
-            tall: '/assets/video/knowura-intro-web-tall.mp4',
-            posterWide: '/assets/video/poster-wide.jpg',
-            posterTall: '/assets/video/poster-tall.jpg',
-            key: 'knowura_intro_seen_v1'
-        };
-        let box, vid, sound;
-        const force = /[?&]intro=1\b/.test(location.search);
-        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-        function mark() { try { localStorage.setItem(CFG.key, '1'); } catch (e) { /* storage blocked */ } }
+        const desktop = window.matchMedia?.('(min-width: 681px) and (hover: hover) and (pointer: fine)');
+        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+        let box, vid, sound, opener, startTimer;
         let prevOverflow = '';
         function unlock() { document.documentElement.style.overflow = prevOverflow; }
         function close() {
-            if (!box) return;
+            if (!box || box.classList.contains('out')) return;
+            clearTimeout(startTimer);
             unlock();
             box.classList.add('out');
             setTimeout(() => { box?.remove(); box = null; }, 500);
             document.removeEventListener('keydown', onKey);
-            try { vid?.pause(); } catch (e) { /* already stopped */ }
+            vid.pause();
+            vid.removeAttribute('src');
+            vid.load();
+            if (opener instanceof HTMLElement && opener.getClientRects().length) {
+                opener.focus({ preventScroll: true });
+            } else {
+                document.getElementById('userInput')?.focus({ preventScroll: true });
+            }
         }
         function onKey(e) { if (e.key === 'Escape') close(); }
 
         function build() {
+            opener = document.activeElement;
             box = document.createElement('div');
             box.id = 'kw-intro';
             box.setAttribute('role', 'dialog');
-            box.setAttribute('aria-label', 'Welcome to Knowura');
+            box.setAttribute('aria-label', 'Knowura Aura 1 trailer');
             box.innerHTML = '<div class="kw-prog"><i></i></div><video playsinline muted autoplay preload="auto"></video>'
                 + '<div class="kw-bar"><button type="button" class="btn-ui" data-a="sound">Turn on sound</button><button type="button" class="btn-ui" data-a="skip">Skip</button></div>';
             prevOverflow = document.documentElement.style.overflow;
@@ -7596,50 +7596,41 @@ window.addEventListener('load', function () { setTimeout(window.kwBootDone, 400)
 
             vid = box.querySelector('video');
             sound = box.querySelector('[data-a=sound]');
-            const portrait = window.innerHeight > window.innerWidth;
-            vid.poster = portrait ? CFG.posterTall : CFG.posterWide;
-            vid.src = portrait ? CFG.tall : CFG.wide;
+            vid.src = '/assets/video/aura-1-desktop-intro.mp4';
             vid.muted = true;
 
             const bar = box.querySelector('.kw-prog i');
             vid.addEventListener('timeupdate', () => { if (vid.duration) bar.style.width = (vid.currentTime / vid.duration * 100) + '%'; });
             vid.addEventListener('ended', close);
             vid.addEventListener('error', close); // never trap the visitor if the file fails
-            vid.addEventListener('playing', mark); // counts as seen once it actually starts
+            vid.addEventListener('playing', () => clearTimeout(startTimer), { once: true });
 
             sound.addEventListener('click', () => {
                 vid.muted = !vid.muted;
                 if (!vid.muted) { vid.volume = 1; vid.play()?.catch(() => {}); }
                 sound.textContent = vid.muted ? 'Turn on sound' : 'Sound on';
             });
-            box.querySelector('[data-a=skip]').addEventListener('click', () => { mark(); close(); });
+            box.querySelector('[data-a=skip]').addEventListener('click', close);
             document.addEventListener('keydown', onKey);
 
             box.classList.add('show');
-            vid.play()?.catch(() => { // autoplay blocked: let them tap to start
+            startTimer = setTimeout(close, 12000);
+            vid.play()?.catch(() => {
+                if (!box || box.classList.contains('out')) return;
+                clearTimeout(startTimer);
                 const b = document.createElement('button');
-                b.type = 'button'; b.className = 'btn-ui'; b.textContent = 'Tap to play';
-                b.addEventListener('click', () => { b.remove(); vid.play(); });
+                b.type = 'button'; b.className = 'btn-ui'; b.textContent = 'Play trailer';
+                b.addEventListener('click', () => { b.remove(); vid.play()?.catch(close); });
                 box.querySelector('.kw-bar').prepend(b);
             });
             box.querySelector('[data-a=skip]')?.focus({ preventScroll: true });
         }
 
-        function start() { if (!box) build(); }
-        // Called right after a fresh login (enterApp) — never on plain page load, so the
-        // video doesn't cover the startup/login screen. Returning visitors who resume a
-        // saved session skip it too, since they never go through enterApp().
-        function maybeStart() {
-            if (seen_now() || reduce) { if (reduce && !seen_now()) mark(); return; }
-            start();
-        }
-        function seen_now() { try { return localStorage.getItem(CFG.key) === '1'; } catch (e) { return false; } }
+        function start() { if (desktop?.matches && !box) build(); }
         window.knowuraIntro = {
             replay: start,
-            maybeStart,
-            reset() { try { localStorage.removeItem(CFG.key); } catch (e) { /* storage blocked */ } }
+            afterSignIn() { if (!reduce?.matches) start(); }
         };
-        if (force && !reduce) start(); // ?intro=1 still previews it on load for testing
     })();
 </script>
 </body>
