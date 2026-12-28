@@ -131,6 +131,8 @@
         .sheet-head .left { display: flex; flex-wrap: nowrap; gap: 6px; }
         .sheet-head .left .btn-ui { min-width: 0; padding: 7px 9px; font-size: 12px; }
         .sheet-head .left .btn-ui .icon { width: 16px; height: 16px; }
+        .pc-task { margin-top: 10px; padding: 8px 10px; border: 2px solid var(--ink); border-radius: 10px; background: rgba(34, 229, 255, 0.1); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+        .pc-task b { color: var(--cyan); }
         .suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
         .suggest button { border: 2px solid var(--ink); border-radius: 999px; background: #0d1a3a; color: var(--text); font-size: 13px; font-weight: 700; padding: 7px 12px; cursor: pointer; box-shadow: var(--shadow-sm); }
         .suggest button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
@@ -200,6 +202,9 @@
     </style>
     <link rel="stylesheet" href="/assets/ui/theme-light.css">
     <link rel="stylesheet" href="/assets/ui/theme-term.css">
+    <link rel="stylesheet" href="/assets/ui/live-avatar.css">
+    <script src="/assets/ui/live-avatar.js" defer></script>
+    <script src="/assets/ui/feedback.js" defer></script>
 </head>
 <body>
 <div class="scrim" id="scrim"></div>
@@ -214,9 +219,7 @@
         <button type="button" class="live-close" id="voiceX" title="Switch to text chat" aria-label="Switch to text chat"><svg class="icon"><use href="#icon-x"/></svg></button>
         <button type="button" class="btn-ui acct-voice" id="acctVoice" hidden></button>
         <div id="orbWrap" class="orb-wrap">
-            <div class="ring ring1"></div>
-            <div class="ring ring2"></div>
-            <img id="liveOrb" class="orb-gif" alt="Knowura avatar">
+            <img id="liveOrb" class="orb-gif" alt="" aria-hidden="true" style="visibility:hidden">
         </div>
         <div id="bars" class="bars" aria-hidden="true"></div>
         <div id="micCard" class="mic-card" hidden>
@@ -224,8 +227,8 @@
             <p id="micText">Allow it once and you can just talk. Nothing is recorded until you speak.</p>
             <button type="button" class="btn-ui" id="micAllow"><svg class="icon"><use href="#icon-mic"/></svg> <span id="micBtnText">Allow microphone</span></button>
         </div>
-        <div id="liveStatus" class="live-status">Connecting…</div>
-        <div id="liveTranscript" class="live-transcript"></div>
+        <div id="liveStatus" class="live-status" role="status" aria-live="polite" aria-atomic="true">Connecting…</div>
+        <div id="liveTranscript" class="live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label="Voice transcript"></div>
         <div class="call-controls">
             <button id="ccBtn" type="button" class="mic-btn cc-btn active" title="Toggle captions">CC</button>
             <button id="muteBtn" type="button" class="mic-btn secondary" title="Mute / unmute microphone"><svg class="icon"><use href="#icon-mic"/></svg></button>
@@ -421,6 +424,7 @@ function showAlert(message) { window.__note && window.__note(message); }
     const suggestHTML = () => '<div class="suggest">' + SUGGEST.map((q) => '<button type="button" data-q="' + escapeHtml(q) + '">' + escapeHtml(q) + '</button>').join('') + '</div><div class="study-home" id="studyHome"></div>';
 
     let view = 'voice', msgs = [], chat = null, busy = false, ctrl = null, call = null, captionsOn = true, speakingAudio = null, lastReplyText = '';
+    let activeSpeechAnalyserCleanup = null;
     window.__note = (m) => addBubble('<p>' + escapeHtml(String(m)) + '</p>', 'ai', { err: true });
     let toastTimer = null;
     function toast(message, bad) {
@@ -514,6 +518,8 @@ function showAlert(message) { window.__note && window.__note(message); }
         const loaded = await r.json();
         let doc = loaded.found && loaded.doc ? loaded.doc : { version: 1, profile: { sub: session.sub, given_name: session.user, email: session.email, picture: session.picture }, chats: [], activeChatId: null, memory: { summary: '', facts: [] } };
         for (let attempt = 0; attempt < 2; attempt++) {
+            // A panel left open on another device must not restore a deleted chat.
+            if (Array.isArray(doc.deletedChatIds) && doc.deletedChatIds.includes(chat.id)) return;
             const mine = { id: chat.id, title: chat.title, createdAt: chat.createdAt, updatedAt: chat.updatedAt, messages: chat.messages };
             const i = doc.chats.findIndex((c) => c.id === mine.id);
             if (i >= 0) doc.chats[i] = mine; else doc.chats.unshift(mine);
@@ -526,20 +532,25 @@ function showAlert(message) { window.__note && window.__note(message); }
         }
     }
 
+    // ── PC action: hand a task to Mochi through the Coucou desktop app (window.KnowuraDesk) ──
+    const pcAvailable = () => { try { return typeof window.KnowuraDesk?.pcTask === 'function' && !!window.KnowuraDesk.pcEnabled(); } catch (e) { return false; } };
+    const pcInDesktopApp = () => typeof window.KnowuraDesk?.pcTask === 'function';   // there, but switched off -> the model tells the user how to turn it on
+
     // ── asking the model (shared by text and voice) ──
     async function askModel(text, { voice = false, content } = {}) {
         await Promise.race([linkReady, new Promise((ok) => setTimeout(ok, 3000))]); // pick up the app's sign-in + model first
         msgs.push({ role: 'user', content: content || text });
-        if (msgs.length > 10) msgs.shift();
+        msgs = msgs.slice(-40);
         ctrl = new AbortController();
         try {
-            const res = await post('ask-ai', { messages: forServer(), memory: {}, ownerToken, token: tok(), model: prefs.assistantModel || settings.modelChoice, effort: settings.effortLevel, studyMode: studyOn }, { signal: ctrl.signal });
+            const res = await post('ask-ai', { messages: forServer(), memory: {}, ownerToken, token: tok(), model: prefs.assistantModel || (settings.modelPicked || !['oss','openai/gpt-oss-20b'].includes(settings.modelChoice) ? settings.modelChoice : undefined), effort: settings.effortLevel, studyMode: studyOn, pc: pcAvailable() ? 'on' : (pcInDesktopApp() ? 'off' : undefined) }, { signal: ctrl.signal });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.choices || !data.choices[0]) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.limit = !!data.limitReached; e.audience = data.audience; e.blocked = !!data.blocked; e.unchecked = !!data.unchecked; throw e; }
             let reply = String(data.choices[0].message && data.choices[0].message.content || '');
             reply = reply.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim() || 'I came back empty. Could you ask that again?';
-            msgs.push({ role: 'assistant', content: reply });
-            return { reply, study: data.study || null };
+            const pcTask = typeof data.pcTask === 'string' && data.pcTask ? data.pcTask : null;
+            msgs.push({ role: 'assistant', content: pcTask ? reply + '\n[Handed to Mochi: ' + pcTask + ']' : reply });
+            return { reply, study: data.study || null, pcTask, actualModel: data.model };
         } catch (e) { msgs.pop(); throw e; } finally { ctrl = null; }
     }
     // only the newest 3 pictures go to the server; older ones become a note
@@ -578,25 +589,31 @@ function showAlert(message) { window.__note && window.__note(message); }
         const think = addBubble('<span class="typing"><span class="dots"><i></i><i></i><i></i></span> Thinking</span>', 'ai');
         try {
             lastQuestion = text;
-            const { reply, study } = await askModel(text, { content: atts.length ? KnowuraAttach.build(text, atts).content : undefined });
-            finishReply(think, reply, study);
+            const { reply, study, pcTask, actualModel } = await askModel(text, { content: atts.length ? KnowuraAttach.build(text, atts).content : undefined });
+            finishReply(think, reply, study, pcTask, actualModel);
         } catch (e) {
             think.remove(); chat.messages.pop();
+            if (!e.blocked && !el.value) { el.value = text; autosize(); }
             if (e.blocked) { const u = $('chat-box').querySelectorAll('.msg.user'); if (u.length) u[u.length - 1].remove(); } // a refused message is not kept
             if (attachCtl && (!e.blocked || e.unchecked)) attachCtl.restore(atts);
             showError(e);
         }
         finally { busy = false; setSend(); }
     }
-    function finishReply(bubble, reply, study) {
+    function finishReply(bubble, reply, study, pcTask, actualModel) {
         lastReplyText = reply;
-        let html = renderMd(reply);
+        const source = actualModel === 'knowura-aura-1' ? 'Knowura Aura 1' : actualModel?.split('/').pop();
+        let html = (source ? '<small class="reply-origin">' + escapeHtml(source) + '</small>' : '') + renderMd(reply);
         if (study) html += studyChipHTML(study);
+        const pcGo = !!pcTask && pcAvailable();   // checked again right now: it only runs if PC control is still switched on
+        if (pcGo) html += '<div class="pc-task"><b>Mochi:</b> ' + escapeHtml(pcTask) + '</div>';
         bubble.innerHTML = html; bubble.classList.add('reveal');
         chat.messages.push({ text: html, type: 'ai' });
         addReplyActions(bubble);
         persist(); scrollChat();
         if (study) setTimeout(() => openStudy(study), 900);
+        // fire-and-forget; the panel closes itself when this is called, so the chat is already saved above
+        if (pcGo) setTimeout(() => { try { window.KnowuraDesk.pcTask(pcTask); } catch (e) { toast('Could not reach Mochi', true); } }, 150);
     }
     async function copyText(text, btn) {
         let ok = false;
@@ -619,7 +636,7 @@ function showAlert(message) { window.__note && window.__note(message); }
         else copyText(text).then((ok) => ok && toast('Sharing isn\'t available here, so it was copied'));
     }
     function addReplyActions(bubble) {
-        $('chat-box').querySelectorAll('.msg-actions').forEach((n) => n.remove());
+        $('chat-box').querySelectorAll('.msg-actions, .reply-feedback-panel').forEach((n) => n.remove());
         const row = document.createElement('div'); row.className = 'msg-actions';
         const mk = (label, svg, fn) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.innerHTML = svg; b.onclick = () => fn(b); return b; };
         const S = (id) => '<svg class="icon"><use href="#icon-' + id + '"/></svg>';
@@ -628,23 +645,23 @@ function showAlert(message) { window.__note && window.__note(message); }
             mk('Share', S('share'), () => shareText(lastReplyText)),
             mk('Read aloud', S('volume'), (b) => { if (speakingAudio) { stopSpeaking(); b.classList.remove('on'); } else { b.classList.add('on'); speak(lastReplyText).finally(() => b.classList.remove('on')); } })
         );
+        let up, down;
+        const feedback = window.KnowuraFeedback?.createPanel({ onSuccess: (sentiment) => {
+            up?.classList.toggle('on', sentiment === 'like'); down?.classList.toggle('on', sentiment === 'dislike');
+            if (up) up.disabled = true; if (down) down.disabled = true;
+            haptic('tick'); toast('Thanks for the feedback.');
+        } });
         row.append(
-            mk('Good answer', S('thumb-up'), (b) => rate(row, b, true)),
-            mk('Not helpful', S('thumb-down'), (b) => rate(row, b, false))
+            up = mk('Good answer', S('thumb-up'), () => feedback?.open('like')),
+            down = mk('Not helpful', S('thumb-down'), () => feedback?.open('dislike'))
         );
         row.querySelectorAll('button').forEach((b, i) => { if (i >= 3) b.classList.add('rate'); });
         if (!/att-row/.test((chat.messages[chat.messages.length - 2] || {}).text || '')) row.append(mk('Regenerate', S('refresh'), regenerate));
-        bubble.after(row); scrollChat();
+        bubble.after(row); if (feedback) row.after(feedback.element); scrollChat();
         loadFollowups(row, lastQuestion, lastReplyText);
     }
-    // thumbs stay on this device; regenerate re-asks the last question; follow-up chips come from a quiet helper call
+    // Regenerate re-asks the last question; follow-up chips come from a quiet helper call.
     let lastQuestion = '', followSeq = 0;
-    function rate(row, b, up) {
-        const was = b.classList.contains('on');
-        row.querySelectorAll('.rate').forEach((x) => x.classList.remove('on'));
-        if (!was) { b.classList.add('on'); const fb = load('knowura_feedback') || { up: 0, down: 0 }; fb[up ? 'up' : 'down']++; store('knowura_feedback', fb); toast(up ? 'Glad that helped!' : 'Thanks, noted. Try Regenerate.'); }
-        haptic('tick');
-    }
     function regenerate() {
         if (busy) return;
         const ms = chat.messages, n = ms.length;
@@ -652,7 +669,7 @@ function showAlert(message) { window.__note && window.__note(message); }
         const text = toText(ms[n - 2].text.replace(/<br\s*\/?>/gi, '\n')).trim();
         if (!text) return;
         const box = $('chat-box');
-        box.querySelectorAll('.msg-actions, .followups').forEach((x) => x.remove());
+        box.querySelectorAll('.msg-actions, .reply-feedback-panel, .followups').forEach((x) => x.remove());
         [...box.querySelectorAll('.msg.ai')].pop()?.remove(); [...box.querySelectorAll('.msg.user')].pop()?.remove();
         ms.splice(n - 2, 2); msgs.splice(-2, 2); persist();
         $('userInput').value = text; sendText();
@@ -802,6 +819,7 @@ function showAlert(message) { window.__note && window.__note(message); }
         $('muteBtn').innerHTML = '<svg class="icon"><use href="#icon-mic"/></svg>'; $('muteBtn').classList.remove('muted');
         $('orbWrap').querySelector('img').src = ORB_INTRO; setTimeout(() => { if (call === c && c.state === 'listening') orb('listening'); }, 1400);
         status('Listening…'); ui('listening');
+        window.KnowuraLiveAvatar?.hapticEvent('listening-start');
         return true;
     }
     window.knowuraLevel = (rms) => { if (call && call.native && call.state === 'listening') setLvl(Math.min(1, rms * 8).toFixed(3)); };
@@ -844,6 +862,7 @@ function showAlert(message) { window.__note && window.__note(message); }
         $('muteBtn').innerHTML = '<svg class="icon"><use href="#icon-mic"/></svg>'; $('muteBtn').classList.remove('muted');
         $('orbWrap').querySelector('img').src = ORB_INTRO; setTimeout(() => { if (call === c && c.state === 'listening') orb('listening'); }, 1400);
         status('Listening…'); ui('listening');
+        window.KnowuraLiveAvatar?.hapticEvent('listening-start');
         c.timer = setInterval(() => tick(c), 50);
     }
     function tick(c) {
@@ -880,11 +899,13 @@ function showAlert(message) { window.__note && window.__note(message); }
             const text = (d.text || '').trim();
             if (!text) { $('liveTranscript').textContent = 'Didn\'t catch that. Try again.'; setTimeout(() => { if (!c.dead) $('liveTranscript').textContent = ''; }, 2500); backToListening(c); return; }
             $('liveTranscript').textContent = '\u201c' + text.slice(0, 120) + '\u201d'; status('Thinking…');
+            window.KnowuraLiveAvatar?.resetResponseText?.();
             addBubble(userHTML(text), 'user'); chat.messages.push({ text: userHTML(text), type: 'user' });
             if (chat.messages.length === 1) chat.title = text.slice(0, 40);
-            const { reply, study } = await askModel(text, { voice: true });
-            finishReply(addBubble('', 'ai'), reply, study);
+            const { reply, study, pcTask, actualModel } = await askModel(text, { voice: true });
             if (c.dead) return;
+            finishReply(addBubble('', 'ai'), reply, study, pcTask, actualModel);
+            window.KnowuraLiveAvatar?.responseTextChunk?.(reply);
             await speakInCall(c, reply);
         } catch (e) { if (c.dead) return; chat.messages.length && chat.messages[chat.messages.length - 1].type === 'user' && chat.messages.pop(); if (e.blocked) { const u = $('chat-box').querySelectorAll('.msg.user'); if (u.length) u[u.length - 1].remove(); } showError(e); status(e.limit ? 'Limit reached' : 'Something went wrong'); $('liveTranscript').textContent = String(e.message || 'Something went wrong.').slice(0, 140); setTimeout(() => { if (!c.dead) $('liveTranscript').textContent = ''; backToListening(c); }, 4500); return; }
         backToListening(c);
@@ -892,7 +913,13 @@ function showAlert(message) { window.__note && window.__note(message); }
     function backToListening(c) { if (c.dead || call !== c) return; c.state = 'listening'; if (c.native) { try { bridge.micArm(!c.muted); } catch (e) { /* gone */ } } status(c.muted ? 'Muted' : 'Listening…'); orb('listening'); }
 
     // ── speech out (also used by "read aloud") ──
-    function stopSpeaking() { if (speakingAudio) { try { speakingAudio.pause(); } catch (e) { /* gone */ } speakingAudio = null; } $('orbWrap').querySelector('img').style.transform = ''; }
+    function stopSpeaking() {
+        if (speakingAudio) { try { speakingAudio.pause(); } catch (e) { /* gone */ } speakingAudio = null; }
+        activeSpeechAnalyserCleanup?.();
+        activeSpeechAnalyserCleanup = null;
+        window.KnowuraLiveAvatar?.setSpeechLevel(0);
+        $('orbWrap').querySelector('img').style.transform = '';
+    }
     async function speak(text) {
         try {
             const res = await post('speak', { text, ownerToken, token: tok() });
@@ -913,7 +940,23 @@ function showAlert(message) { window.__note && window.__note(message); }
         const audio = speakingAudio = new Audio('data:' + (d.mimeType || 'audio/wav') + ';base64,' + d.audio);
         status('Speaking…'); orb('speaking');
         if (captionsOn) playCaptions(clean, audio);
-        await new Promise((ok) => { audio.onended = ok; audio.onerror = ok; audio.play().catch(ok); });
+        const unhook = window.KnowuraLiveAvatar?.attachSpeechAudio(audio, c.ctx) || null;
+        activeSpeechAnalyserCleanup = unhook;
+        await new Promise((ok) => {
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                unhook?.();
+                if (activeSpeechAnalyserCleanup === unhook) activeSpeechAnalyserCleanup = null;
+                window.KnowuraLiveAvatar?.setSpeechLevel(0);
+                ok();
+            };
+            audio.onended = finish;
+            audio.onerror = finish;
+            audio.onpause = () => { if (!audio.ended) finish(); };
+            audio.play().catch(finish);
+        });
         speakingAudio = null; clearTimeout(captionTimer); $('liveTranscript').textContent = '';
     }
     let captionTimer = null;
@@ -928,6 +971,8 @@ function showAlert(message) { window.__note && window.__note(message); }
     }
     function endCall() {
         const c = call; if (!c) return;
+        const interruptedSpeech = c.state === 'speaking' && speakingAudio && !speakingAudio.paused && !speakingAudio.ended;
+        if (interruptedSpeech) window.KnowuraLiveAvatar?.hapticEvent('interrupt');
         call = null; c.dead = true; clearInterval(c.timer); clearTimeout(captionTimer);
         try { if (c.rec && c.rec.state !== 'inactive') { c.rec.onstop = null; c.rec.stop(); } } catch (e) { /* ignore */ }
         if (c.native) { try { bridge.micStop(); } catch (e) { /* gone */ } }

@@ -58,6 +58,20 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".StudyWidget" android:exported="false" android:label="@string/study_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget" />
+        </receiver>
+
+        <receiver android:name=".ExploreWidget" android:exported="false" android:label="@string/explore_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/explore_widget" />
+        </receiver>
+
         <!-- Lets Knowura be picked under Settings > Apps > Default apps > Digital assistant app -->
         <service
             android:name=".KnowuraInteractionService"
@@ -76,7 +90,8 @@
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
         <service
             android:name=".KnowuraRecognitionService"
-            android:exported="true">
+            android:exported="true"
+            android:permission="android.permission.BIND_SPEECH_RECOGNITION">
             <intent-filter>
                 <action android:name="android.speech.RecognitionService" />
                 <category android:name="android.intent.category.DEFAULT" />

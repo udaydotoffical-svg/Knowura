@@ -7,6 +7,9 @@ node_modules/
 *.pem
 *.key
 *.p12
+*.pfx
+*.jks
+*.keystore
 .DS_Store
 public/version.json
 
@@ -16,3 +19,5 @@ android/build/
 android/app/build/
 android/local.properties
 *.apk
+/.aura/
+__pycache__/

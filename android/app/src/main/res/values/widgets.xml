@@ -1,0 +1,10 @@
+<resources>
+    <string name="study_widget">Knowura · Study</string>
+    <string name="explore_widget">Knowura · Explore</string>
+    <string name="widget_review">Review</string>
+    <string name="widget_explain">ELI5</string>
+    <string name="widget_canvas">Canvas</string>
+    <string name="widget_debate">Debate</string>
+    <string name="widget_galaxy">Galaxy</string>
+    <string name="widget_wrapped">Wrapped</string>
+</resources>

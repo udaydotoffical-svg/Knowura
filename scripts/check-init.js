@@ -14,7 +14,7 @@ function makeEl() {
         style: { setProperty() {}, getPropertyValue() { return ''; }, removeProperty() {} },
         classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
         addEventListener() {}, removeEventListener() {},
-        appendChild() { return el; }, removeChild() {},
+        appendChild() { return el; }, append(...nodes) { el.children.push(...nodes); }, after() {}, removeChild() {},
         querySelectorAll() { return []; },
         querySelector() { return makeEl(); },
         setAttribute() {}, getAttribute() { return null; }, remove() {}, toggleAttribute() {}, removeAttribute() {}, closest() { return null; },
@@ -52,7 +52,7 @@ const sandbox = {
         const body = String(url).includes('ask-ai') ? { choices: [{ message: { content: 'hi there' } }] } : {};
         return Promise.resolve({ ok: true, json: () => Promise.resolve(body), text: () => Promise.resolve('') });
     },
-    AbortController, performance,
+    AbortController, AbortSignal, TextDecoder, performance,
     addEventListener() {}, removeEventListener() {},
     setTimeout, clearTimeout,
     setInterval() { return 0; }, // stubbed: don't actually keep the process alive for a one-shot check
@@ -79,6 +79,9 @@ sandbox.document = fakeDocument;
 sandbox.globalThis = sandbox;
 
 vm.createContext(sandbox);
+for (const file of ['chat-transport', 'chat-turn']) {
+    vm.runInContext(fs.readFileSync(`public/assets/ui/${file}.js`, 'utf8'), sandbox, { filename: file + '.js' });
+}
 try {
     vm.runInContext(script, sandbox, { filename: 'inline-script.js' });
     console.log('SCRIPT INIT RAN WITHOUT ERROR');
@@ -87,19 +90,33 @@ try {
     vm.runInContext("setPerfMode('lite'); setPerfMode('balanced'); setPerfMode('full'); setPerfMode('auto'); bumpFpsSampler();", sandbox);
     console.log('PERF MODE SWITCH PASSED');
 
-    // First-visit intro: the API must exist and replay()/reset() must not throw
-    // (init already ran the IIFE once above, against a fake unseen visitor).
+    // Desktop intro: the API must exist and both entry points must be safe
+    // when desktop media queries are unavailable in the smoke harness.
     const introOk = vm.runInContext(
-        "typeof window.knowuraIntro === 'object' && typeof window.knowuraIntro.replay === 'function' && typeof window.knowuraIntro.maybeStart === 'function' && typeof window.knowuraIntro.reset === 'function'",
+        "typeof window.knowuraIntro === 'object' && typeof window.knowuraIntro.replay === 'function' && typeof window.knowuraIntro.afterSignIn === 'function'",
         sandbox
     );
-    vm.runInContext("window.knowuraIntro.replay(); window.knowuraIntro.reset();", sandbox);
-    console.log(introOk ? 'INTRO API PASSED' : 'INTRO API FAILED: knowuraIntro missing replay/maybeStart/reset');
+    vm.runInContext("window.knowuraIntro.replay(); window.knowuraIntro.afterSignIn();", sandbox);
+    console.log(introOk ? 'INTRO API PASSED' : 'INTRO API FAILED: knowuraIntro missing replay/afterSignIn');
     if (!introOk) process.exitCode = 1;
 
     // Smoke-test ask(): it swallows its own errors into a "Connection lost"
     // bubble, so a ReferenceError inside it only shows up as a console.error.
-    vm.runInContext("ask('hello')", sandbox).then(() => {
+    vm.runInContext("ask('hello')", sandbox).then(async () => {
+        const isolated = await vm.runInContext(`(async () => {
+            const original = fetch;
+            let release;
+            fetch = () => new Promise(resolve => { release = resolve; });
+            const pending = ask('delayed question');
+            await Promise.resolve();
+            newChat();
+            release({ ok: true, json: async () => ({ choices: [{ message: { content: 'late reply' } }] }) });
+            await pending;
+            fetch = original;
+            return !conversationMessages.length && !getActiveChat() && !currentAskController;
+        })()`, sandbox);
+        if (!isolated) throw Error('A late answer reached the wrong chat');
+        console.log('CHAT ISOLATION PASSED');
         if (errorLog.length) {
             console.log('ask() SMOKE TEST FAILED:', errorLog[0]);
             process.exitCode = 1;

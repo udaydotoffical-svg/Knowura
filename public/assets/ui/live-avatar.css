@@ -1,0 +1,110 @@
+/* Keep the legacy image only as a hidden layout/state signal, never as a loading avatar. */
+#orbWrap {
+    isolation: isolate;
+    background: transparent !important;
+}
+#orbWrap #liveAvatarFrame {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent !important;
+    background-color: transparent !important;
+    color-scheme: light;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(calc(1 + var(--lvl, 0) * .22 + var(--avatar-level, 0) * .22));
+    transform-origin: center;
+    transition: opacity .32s ease, transform .08s linear;
+}
+#orbWrap.dot-avatar-ready #liveAvatarFrame {
+    visibility: visible;
+    opacity: 1;
+}
+#orbWrap #liveOrb {
+    visibility: hidden;
+    opacity: 0;
+}
+/* Keep the 3D face clean: no blue orbit rings, halos, spinner, or aurora around Dot. */
+#orbWrap .ring,
+#orbWrap::before,
+#orbWrap::after,
+#voiceView.live-panel::before,
+#orbWrap.thinking::after {
+    display: none !important;
+    content: none !important;
+}
+#orbWrap .ring {
+    z-index: 2;
+}
+#orbWrap #ultraBadge {
+    z-index: 3;
+}
+#orbWrap.ultra #liveAvatarFrame {
+    filter: drop-shadow(0 0 38px rgba(255, 48, 87, .6));
+}
+
+/* The Dot is a visual voice indicator, not a second control surface. */
+#orbWrap #liveAvatarFrame,
+#liveAvatarFrame:focus {
+    outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #livePanel,
+    #livePanel *,
+    #livePanel::before,
+    #livePanel::after,
+    #livePanel *::before,
+    #livePanel *::after,
+    #voiceView,
+    #voiceView *,
+    #voiceView::before,
+    #voiceView::after,
+    #voiceView *::before,
+    #voiceView *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+    #livePanel #liveAvatarFrame,
+    #livePanel #liveOrb,
+    #livePanel #orbWrap .ring,
+    #voiceView #liveAvatarFrame,
+    #voiceView #liveOrb,
+    #voiceView #orbWrap .ring,
+    #voiceView #bars i {
+        transform: none !important;
+    }
+}
+
+html.lite #livePanel,
+html.lite #livePanel *,
+html.lite #livePanel::before,
+html.lite #livePanel::after,
+html.lite #livePanel *::before,
+html.lite #livePanel *::after,
+html.lite #voiceView,
+html.lite #voiceView *,
+html.lite #voiceView::before,
+html.lite #voiceView::after,
+html.lite #voiceView *::before,
+html.lite #voiceView *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+}
+html.lite #livePanel #liveAvatarFrame,
+html.lite #livePanel #liveOrb,
+html.lite #livePanel #orbWrap .ring,
+html.lite #voiceView #liveAvatarFrame,
+html.lite #voiceView #liveOrb,
+html.lite #voiceView #orbWrap .ring,
+html.lite #voiceView #bars i {
+    transform: none !important;
+}

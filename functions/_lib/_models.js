@@ -5,7 +5,8 @@
 
 const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
 
-const DEFAULT_MODEL = "openai/gpt-oss-20b";
+const { AURA, auraConfig } = require('./_aura');
+const DEFAULT_MODEL = auraConfig() ? AURA : "openai/gpt-oss-20b";
 const CACHE_MS = 10 * 60 * 1000;
 
 // Speech, moderation and embedding models are listed by Groq too but can't
@@ -29,6 +30,7 @@ function labelFor(id) {
 async function getCatalog() {
     if (cache.all && Date.now() - cache.at < CACHE_MS) return cache.all;
     const res = await fetch("https://api.groq.com/openai/v1/models", {
+        signal: AbortSignal.timeout(4000),
         headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }
     });
     if (!res.ok) throw new Error(`Groq /models returned ${res.status}`);
@@ -40,6 +42,12 @@ async function getCatalog() {
 }
 
 async function getChatModels() {
+    const models = (await getGroqModels()).filter(m => m.id !== AURA && m.id !== 'allam-2-7b');
+    if (!models.length) models.push(...FALLBACK);
+    return auraConfig() ? [{ id: AURA, label: "Knowura Aura 1", context_window: 8192 }, ...models] : models;
+}
+
+async function getGroqModels() {
     try {
         const models = (await getCatalog())
             .filter(m => !NON_CHAT.test(m.id))

@@ -1,0 +1,26 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:orientation="vertical"
+    android:gravity="center" android:padding="8dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="@string/explore_widget" android:textColor="#22E5FF"
+        android:textSize="14sp" android:textStyle="bold" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
+        android:orientation="horizontal">
+        <TextView android:id="@+id/widget_debate"
+            android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:gravity="center"
+            android:text="@string/widget_debate" android:textColor="#FFFFFF"
+            android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/widget_galaxy"
+            android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:gravity="center"
+            android:text="@string/widget_galaxy" android:textColor="#FFFFFF"
+            android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/widget_wrapped"
+            android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:gravity="center"
+            android:text="@string/widget_wrapped" android:textColor="#FFFFFF"
+            android:textSize="14sp" android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>
